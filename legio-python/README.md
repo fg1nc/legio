@@ -1,26 +1,30 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-python
 
-Pour **appeler Legio depuis une application Python**, utilisez le
-[client Python HTTP](../clients/python/README.md). Le module Java décrit ici sert à
-**exécuter des scripts sur les membres du cluster**.
+[Français](README.fr.md)
 
-Des scripts Python exécutés par le `ClusterExecutor`, sur le membre de votre choix. Deux adaptateurs de
-l'interface `io.fginc.legio.spi.TaskRuntime` du cœur :
+To **call Legio from a Python application**, use the
+[Python HTTP client](../clients/python/README.md). The Java module described here is for
+**running scripts on the members of the cluster**.
 
-| Classe | Moteur | Entrée du script | Résultat |
+Python scripts run by the `ClusterExecutor`, on the member of your choice. Two adapters of
+the `io.fginc.legio.spi.TaskRuntime` interface of the core:
+
+| Class | Engine | Input of the script | Result |
 |---|---|---|---|
-| `GraalPython` | GraalPy, dans la JVM, un interpréteur neuf par script | la variable `payload` : l'entrée décodée en UTF-8 | le texte de la dernière expression |
-| `ArrowPython` | un processus CPython par appel | la variable `table` : une table PyArrow lue du flux IPC Arrow reçu | la table PyArrow affectée à `result`, en flux IPC Arrow (`byte[]`) |
+| `GraalPython` | GraalPy, in the JVM, a new interpreter per script | the `payload` variable: the input decoded as UTF-8 | the text of the last expression |
+| `ArrowPython` | one CPython process per call | the `table` variable: a PyArrow table read from the Arrow IPC stream received | the PyArrow table assigned to `result`, as an Arrow IPC stream (`byte[]`) |
 
-- **Dépend de** : [`legio-core`](../legio-core/README.md) (exposé en `api`) et GraalVM Polyglot 25.0.5.1 (`graalpy` dans `gradle/libs.versions.toml`) ;
-  l'environnement GraalPy (`python-community`, lourd) est fourni à l'exécution par Gradle. `ArrowPython`
-  n'utilise aucune bibliothèque Java mais exige un CPython extérieur. Module `io.fginc.legio.python`.
-- À mettre **sur chaque membre qui exécute** ces scripts. Réservez-les à du code de confiance :
-  le script a les droits du processus.
+- **Depends on**: [`legio-core`](../legio-core/README.md) (exposed as `api`) and GraalVM Polyglot 25.0.5.1 (`graalpy` in `gradle/libs.versions.toml`);
+  Gradle supplies the GraalPy environment (`python-community`, which is heavy) at runtime. `ArrowPython`
+  uses no Java library but requires an external CPython. Module `io.fginc.legio.python`.
+- Put it **on each member that runs** these scripts. Reserve them for trusted code:
+  the script has the rights of the process.
 
-## Utilisation
+## Usage
 
-Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
+Use the [version of the cluster](../docs/REFERENCE.md#gradle-dependency-and-publishing).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-python:$legioVersion") }
@@ -31,7 +35,7 @@ var script = Mandatum.script(new GraalPython(), "sum(range(int(payload)))", "7".
 String valeur = legio.executor().submitToMember(autre, script).join();     // "21"
 ```
 
-Avec Arrow, le premier script produit une table et le second la consomme, de membre à membre :
+With Arrow, the first script produces a table and the second one consumes it, from member to member:
 
 ```java
 var producteur = Mandatum.script(new ArrowPython(), "result = pa.table({'n': np.arange(7)})", new byte[0]);
@@ -39,26 +43,26 @@ byte[] table = legio.executor().submitToMember(a, producteur).join();
 var somme = Mandatum.script(new ArrowPython(), "result = pa.table({'total': [table.to_pandas()['n'].sum()]})", table);
 ```
 
-Le script Arrow dispose de `pa` (pyarrow), `pd` (pandas) et `np` (numpy). Sans entrée, `table` est une
-table vide. Un code de sortie non nul du processus devient une `IOException` portant sa sortie d'erreur.
+The Arrow script has `pa` (pyarrow), `pd` (pandas) and `np` (numpy) available. Without input, `table` is an
+empty table. A nonzero exit code of the process becomes an `IOException` that carries its error output.
 
-GraalPy affiche des avertissements `sun.misc.Unsafe` au premier script :
-ils viennent de Truffle et sont sans effet.
+GraalPy displays `sun.misc.Unsafe` warnings at the first script:
+they come from Truffle and have no effect.
 
 ## Configuration
 
-| Variable | Défaut | Effet |
+| Variable | Default | Effect |
 |---|---|---|
-| `LEGIO_PYTHON` | `python3` | Interpréteur CPython de `ArrowPython`, avec `numpy`, `pandas` et `pyarrow` installés |
+| `LEGIO_PYTHON` | `python3` | CPython interpreter of `ArrowPython`, with `numpy`, `pandas` and `pyarrow` installed |
 
-`ArrowPython` lance l'interpréteur isolé (`python3 -I` : ni le répertoire courant, ni les variables
-`PYTHON*`, ni les paquets de l'utilisateur sur son chemin), dans un répertoire temporaire privé, avec
-un environnement réduit à `PATH`, `HOME`, `LANG`, `LC_*`, `TZ` et aux répertoires temporaires :
-aucun réglage `LEGIO_*` ni aucun secret du nœud ne lui parvient. Installez les paquets pour
-l'interpréteur lui-même (système ou environnement virtuel), pas avec `pip install --user`.
+`ArrowPython` starts the interpreter in isolated mode (`python3 -I`: neither the current directory, nor the
+`PYTHON*` variables, nor the packages of the user are on its path), in a private temporary directory, with
+an environment reduced to `PATH`, `HOME`, `LANG`, `LC_*`, `TZ` and the temporary directories:
+no `LEGIO_*` setting and no secret of the node reaches it. Install the packages for
+the interpreter itself (system or virtual environment), not with `pip install --user`.
 
-Exemple d'environnement avec uv, depuis la racine du dépôt (le même que pour la démo, voir
-[CPython et Arrow](../docs/examples/demos.fr.md#cpython-et-arrow)) :
+Example of an environment with uv, from the root of the repository (the same as for the demo, see
+[CPython and Arrow](../docs/examples/demos.md#cpython-and-arrow)):
 
 ```sh
 uv venv --python 3.13 build/python
@@ -66,8 +70,8 @@ uv pip install --python build/python/bin/python numpy pandas pyarrow
 export LEGIO_PYTHON="$PWD/build/python/bin/python"
 ```
 
-## Voir aussi
+## See also
 
-[Référence](../docs/reference/compute.fr.md#code-et-langages) · [ARCHITECTURE.md](../ARCHITECTURE.md) ·
-démos de [`legio-examples`](../legio-examples/README.md) : `python` (`./gradlew demo -Pdemo=python`) et
+[Reference](../docs/reference/compute.md#code-and-languages) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) ·
+demos of [`legio-examples`](../legio-examples/README.md): `python` (`./gradlew demo -Pdemo=python`) and
 `arrow`.

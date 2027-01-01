@@ -70,7 +70,7 @@ across hosts and zones. A `SAFE` report can also show `placement.degraded=true`.
   expected redundancy. Apply the configuration change, watch `kubectl rollout status`,
   then check the values again. If they differ, suspend the writes and go back to the
   verified Helm revision. A Helm rollback does not put the data back in its earlier state.
-- **When the version changes**, keep a single Legio version per cluster. The [formats before the first delivery](../../ARCHITECTURE.md#formats-et-versions)
+- **When the version changes**, keep a single Legio version per cluster. The [formats before the first delivery](../ARCHITECTURE.md#formats-and-versions)
   do not guarantee the compatibility of the messages or of the data on disk. Prepare an
   isolated installation at the new version, check your export, then the application import on
   new volumes. Stop the writes during the final synchronization. Switch the traffic

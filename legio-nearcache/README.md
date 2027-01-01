@@ -1,34 +1,38 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-nearcache
 
-Moteur du [cache local des maps](../docs/reference/maps.fr.md#near-cache). Ajoutez à la JVM qui
-active `NearCacheConfig` le JAR de la même version que `io.fginc.legio:legio`.
+[Français](README.fr.md)
+
+Engine of the [local cache of maps](../docs/reference/maps.md#near-cache). To the JVM that
+turns on `NearCacheConfig`, add the JAR of the same version as `io.fginc.legio:legio`.
 
 ```kotlin
 runtimeOnly("io.fginc.legio:legio-nearcache:$version")
 ```
 
-Le serveur, la console, les exemples et le starter Spring Boot incluent ce fournisseur.
-Un membre qui stocke uniquement les entrées n’en a pas besoin. Configurer un cache
-sans fournisseur unique empêche le démarrage.
+The server, the console, the examples and the Spring Boot starter include this provider.
+A member that only stores the entries does not need it. Configuring a cache
+without a single provider prevents the startup.
 
-Le cœur vérifie le quorum et choisit les lectures admissibles. Le fournisseur
-`NearCacheProvider` reçoit les octets stockés et les invalidations de la map.
-Les valeurs chiffrées restent scellées dans le cache. Si `encryptKeys` est actif,
-le cache utilise le HMAC de chaque clé. Une invalidation pendant une lecture
-annule sa réservation. Le fournisseur invalide les clés touchées avant et après
-chaque écriture locale, même si elle échoue. Les lectures `QUORUM` et `ALL` ainsi
-que les comparaisons sur le primaire contournent le cache.
+The core checks the quorum and chooses the eligible reads. The `NearCacheProvider`
+provider receives the stored bytes and the invalidations of the map.
+Encrypted values stay sealed in the cache. If `encryptKeys` is on,
+the cache uses the HMAC of each key. An invalidation during a read
+cancels its reservation. The provider invalidates the affected keys before and after
+each local write, even if the write fails. `QUORUM` and `ALL` reads, as well
+as comparisons on the primary, bypass the cache.
 
-Les fournisseurs personnalisés doivent remplacer `Cache.invalidate` par
-`Cache.writing` et `Cache.writingAll`. Les invalidations reçues du primaire
-passent toujours par `Invalidations.invalidate`.
+Custom providers must replace `Cache.invalidate` with
+`Cache.writing` and `Cache.writingAll`. The invalidations received from the primary
+still go through `Invalidations.invalidate`.
 
 ```sh
 ./gradlew :legio-nearcache:test :legio-core:test --tests '*NearCache*Test' --tests '*EncryptedMapsTest' :legio-core:simTest --tests '*NearCache*Test'
 ```
 
-Les réglages par défaut viennent de `NearCacheProvider.defaults()`. Le fournisseur
-standard choisit 10 000 entrées, une éviction LRU et une durée de vie de cinq
-minutes, sans mise en cache des absences. Les invalidations sont actives.
-Un fournisseur personnalisé doit fournir cette méthode. Installez le module
-avant de lire les réglages de `NearCacheConfig.DEFAULT` ou de créer un constructeur.
+The default settings come from `NearCacheProvider.defaults()`. The standard
+provider chooses 10,000 entries, LRU eviction and a time to live of five
+minutes, without caching absences. Invalidations are on.
+A custom provider must provide this method. Install the module
+before you read the settings of `NearCacheConfig.DEFAULT` or create a builder.

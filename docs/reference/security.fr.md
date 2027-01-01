@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](security.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](security.md)
 
 <!-- À garder synchronisé avec security.md. -->
 
@@ -8,7 +8,7 @@ Le chiffrement des valeurs, puis l’authentification des membres, TLS, les jeto
 
 ## Chiffrement
 
-Dans une application embarquée, ajoutez [`io.fginc.legio:legio-crypto`](../../legio-crypto/README.md)
+Dans une application embarquée, ajoutez [`io.fginc.legio:legio-crypto`](../../legio-crypto/README.fr.md)
 si vous fournissez un `KeyProvider` ou définissez `LEGIO_KEY_CURRENT`.
 
 Une map ou une arborescence de fichiers peut être chiffrée **de bout en bout** : chaque valeur est
@@ -169,7 +169,7 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
         .build());
 ```
 
-**Fichiers PEM.** Le serveur et la console incluent [`legio-pem`](../../legio-pem/README.md).
+**Fichiers PEM.** Le serveur et la console incluent [`legio-pem`](../../legio-pem/README.fr.md).
 Dans une application embarquée, ajoutez `runtimeOnly("io.fginc.legio:legio-pem:$version")`
 avec la même version que le cœur. Pour le mTLS, indiquez les trois fichiers produits
 par défaut par cert-manager.
@@ -183,7 +183,7 @@ En Java : `TlsConfig.builder().pem(certificat, clé, autorités)`. `tls.crt` con
 autorités intermédiaires ; `ca.crt` peut contenir plusieurs autorités. La clé est en PKCS#8, PKCS#1 (RSA) ou SEC 1 (EC).
 Une clé PEM chiffrée est refusée : utilisez alors un magasin PKCS12. Ces variables sont des chemins, sans forme `_FILE`.
 Donner un magasin et des fichiers PEM à la fois empêche le démarrage. Des membres en PEM et en PKCS12 peuvent former le même
-cluster. Pour Kubernetes, voir [l'exemple cert-manager](../../charts/legio/README.md#certificats-de-cert-manager).
+cluster. Pour Kubernetes, voir [l'exemple cert-manager](../../charts/legio/README.fr.md#certificats-de-cert-manager).
 
 **Vérification des pairs.** Par défaut (`ca`), un certificat est accepté s'il est signé par une
 autorité du magasin de confiance, quels que soient les noms qu'il porte : les certificats de
@@ -256,7 +256,7 @@ pourrait relayer pour un autre site : un `Host` qui ne nomme pas le serveur (adr
 `localhost`, ses noms, ou `LEGIO_HTTP_ALLOWED_HOSTS`), une écriture dont l'`Origin` est un autre
 site, et les écritures d'administration venues d'une autre machine (état, attributs, persistance,
 retrait d'application) ou relayées par un proxy inverse (`Forwarded`, `X-Forwarded-For`,
-`X-Real-IP`). Un relais sans en-tête, comme `kubectl port-forward`, passe pour un appel local. Voir [legio-server](../../legio-server/README.md#sans-jeton).
+`X-Real-IP`). Un relais sans en-tête, comme `kubectl port-forward`, passe pour un appel local. Voir [legio-server](../../legio-server/README.fr.md#sans-jeton).
 
 ```bash
 curl --cacert ca.pem -H "Authorization: Bearer $LEGIO_HTTP_TOKEN" https://node-1:8080/members
@@ -281,7 +281,7 @@ vendeur:$vendeur:rw=prix,read=produits"
   des entrées et les statistiques ; une lecture ne crée jamais une file ni un topic. `rw` ajoute les modifications et suppressions, qui peuvent
   renvoyer la valeur précédente. Tout autre accès est refusé avec HTTP 403.
 - `batch-read` et `batch-control` portent sur l’identifiant exact d’un
-  [lot détaché](../../legio-batch/README.md#piloter-depuis-une-autre-jvm). Le contrôle comprend la lecture.
+  [lot détaché](../../legio-batch/README.fr.md#piloter-depuis-une-autre-jvm). Le contrôle comprend la lecture.
   Ces droits n’ouvrent aucune map.
 - `workflow` permet de vérifier, soumettre et suivre les [workflows décrits dans un fichier](../guides/workflow-files.fr.md),
   et n’ouvre aucune autre route. **Il donne pourtant un accès large aux données** : un fichier peut lire et écrire tout ce
@@ -296,11 +296,11 @@ vendeur:$vendeur:rw=prix,read=produits"
   montre une lecture autorisée puis une écriture refusée. Redémarrez les serveurs pour changer
   les droits. Ces contrôles s’appliquent aux clients HTTP, les membres du cluster sont de confiance.
 
-**JDBC.** Le [service JDBC](../../legio-server/README.md#jdbc), désactivé par défaut, écoute sur son propre port et
+**JDBC.** Le [service JDBC](../../legio-server/README.fr.md#jdbc), désactivé par défaut, écoute sur son propre port et
 vérifie l’appelant à chaque requête.
 
 - Il reconnaît d’abord ses comptes `LEGIO_JDBC_READERS`, puis les utilisateurs que connecte une
-  [extension](../../legio-server/README.md#jdbc-et-extensions), avec les mêmes droits par map qu’en HTTP. Les jetons HTTP
+  [extension](../../legio-server/README.fr.md#jdbc-et-extensions), avec les mêmes droits par map qu’en HTTP. Les jetons HTTP
   n’ouvrent pas JDBC.
 - Avec une telle extension, l’accès local anonyme est refusé. Si elle est écartée au démarrage, seuls les comptes JDBC
   entrent encore.
@@ -333,7 +333,7 @@ export LEGIO_HTTP_CLIENTS="prometheus:$prometheus:metrics"
 [Configuration de Prometheus](../guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques).
 
 Le chart Helm monte les magasins et les secrets depuis des Secrets Kubernetes existants (valeurs
-`security.*`, voir [son README](../../charts/legio/README.md#sécurité)). Démonstration :
+`security.*`, voir [son README](../../charts/legio/README.fr.md#sécurité)). Démonstration :
 `./gradlew demo -Pdemo=secure-cluster`.
 
 Coût mesuré (2 nœuds sur la boucle locale, `put` de 100 octets avec copie synchrone, médiane de
@@ -381,7 +381,7 @@ Le mot de passe est lu au démarrage : gardez le même. En mode `hostname`, l'ad
 pas vérifiée ici, ce sont les autres membres qui le refusent.
 
 **Échéance.** `legio_tls_certificate_expiry_timestamp_seconds` donne la date du certificat en service
-([métriques](../../legio-metrics/README.md#suivre-les-certificats)). Le journal avertit au dernier cinquième de la
+([métriques](../../legio-metrics/README.fr.md#suivre-les-certificats)). Le journal avertit au dernier cinquième de la
 validité (30 jours au plus), au dernier vingtième (7 jours au plus), puis à l'expiration.
 
 **Changer d'autorité.** Terminez chaque étape sur **tous** les membres avant la suivante. Un membre peut

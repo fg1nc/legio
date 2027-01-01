@@ -1,103 +1,107 @@
-**Guideline — Simplicité des modules et découpage pour garder le cœur fort**  
-*(à appliquer sur Legio et tout futur module)*
+[Français](modularity.fr.md)
 
-### 1. Principe fondateur
-Le cœur (`legio-core` + `legio-api`) doit rester **petit, prévisible, testable et indépendant**.  
-Tout ce qui n’est pas indispensable au contrat de base (map distribuée + appartenance + partitionnement + réplication + transport) sort.  
-Si une fonctionnalité peut vivre dans un module séparé sans forcer le cœur à changer, elle **doit** sortir.
+<!-- Keep in sync with modularity.fr.md. -->
 
-Objectif : qu’on puisse lire, tester et raisonner sur le cœur sans connaître Spring, Kafka, Calcite, Parquet, GraalPy, etc.
+**Guideline — Simple modules and a split that keeps the core strong**  
+*(applies to Legio and to any future module)*
 
-### 2. Ce qui appartient au cœur
-Uniquement ce qui est requis pour le contrat minimal d’un nœud :
+### 1. Founding principle
+The core (`legio-core` + `legio-api`) must stay **small, predictable, testable and independent**.  
+Everything that is not indispensable to the basic contract (distributed map + membership + partitioning + replication + transport) goes out.  
+If a feature can live in a separate module without forcing the core to change, it **must** go out.
 
-- Appartenance (SWIM) et détection de pannes
-- Placement des partitions et migrations
-- Stockage local des entrées + réplication de base
-- Transport et protocole interne
-- Sérialisation compacte par défaut
-- API Map (`LegioMap` / `ConcurrentMap`) et opérations atomiques sur une clé
-- Mécanismes transverses strictement nécessaires (horloge logique, events de membership/partition, SPI minimale)
+Goal: anyone can read, test and reason about the core without knowing Spring, Kafka, Calcite, Parquet, GraalPy, etc.
 
-Tout le reste est candidat à l’extraction.
+### 2. What belongs to the core
+Only what the minimal contract of a node requires:
 
-### 3. Règles de découpage (non négociables)
+- Membership (SWIM) and failure detection
+- Partition placement and migrations
+- Local storage of entries + basic replication
+- Transport and internal protocol
+- Default compact serialization
+- Map API (`LegioMap` / `ConcurrentMap`) and atomic operations on a key
+- Strictly necessary cross-cutting mechanisms (logical clock, membership/partition events, minimal SPI)
 
-| Règle | Application |
+Everything else is a candidate for extraction.
+
+### 3. Splitting rules (non-negotiable)
+
+| Rule | Application |
 |-------|-------------|
-| **Zéro dépendance tierce dans le cœur** | Aucune lib externe dans `legio-core` ni `legio-api`. Même “petite”. |
-| **Une responsabilité = un module** | Un module = une raison de changer. Pas de “kitchen sink”. |
-| **Le cœur ne connaît pas les modules** | Les modules implémentent des SPI ou s’appuient sur l’API publique. Jamais l’inverse. |
-| **Dépendances uniquement vers le bas** | Respect strict des couches déjà définies + ArchUnit. Aucune exception “juste pour ce cas”. |
-| **Interface étroite** | Un module expose le minimum. Pas de fuite de types internes. |
-| **Testabilité isolée** | Un module doit pouvoir être testé avec un cœur mocké ou un cluster minimal. |
-| **Pas de logique métier dans le cœur** | Le cœur ne sait pas ce qu’est un dataset, un topic, un fichier, une requête SQL, un near-cache, etc. |
+| **Zero third-party dependency in the core** | No external library in `legio-core` or `legio-api`. Not even a "small" one. |
+| **One responsibility = one module** | One module = one reason to change. No "kitchen sink". |
+| **The core does not know the modules** | Modules implement SPIs or rely on the public API. Never the reverse. |
+| **Dependencies only go down** | Strict respect of the layers already defined + ArchUnit. No "just for this case" exception. |
+| **Narrow interface** | A module exposes the minimum. No leak of internal types. |
+| **Isolated testability** | It must be possible to test a module with a mocked core or a minimal cluster. |
+| **No business logic in the core** | The core knows nothing about datasets, topics, files, SQL queries, near caches, etc. |
 
-### 4. Critères pour créer (ou garder) un module séparé
+### 4. Criteria to create (or keep) a separate module
 
-Créer / extraire un module dès qu’**au moins une** de ces conditions est vraie :
+Create or extract a module as soon as **at least one** of these conditions is true:
 
-1. Il introduit une dépendance externe (même optionnelle).
-2. Il a son propre cycle de vie ou de configuration.
-3. Il n’est pas utilisé par 100 % des déploiements (ex. : Kafka, SQL, Parquet, Python, JCache, métriques Prometheus, console, CLI…).
-4. Il augmente significativement la surface de test ou de raisonnement du cœur.
-5. Il peut évoluer à un rythme différent du cœur.
+1. It introduces an external dependency (even an optional one).
+2. It has its own lifecycle or its own configuration.
+3. It is not used by 100% of deployments (e.g. Kafka, SQL, Parquet, Python, JCache, Prometheus metrics, console, CLI…).
+4. It significantly increases the surface of the core to test or to reason about.
+5. It can evolve at a different pace from the core.
 
-Si la réponse est “non” aux cinq, ça peut rester dans le cœur. Sinon, ça sort.
+If the answer is "no" to all five, it can stay in the core. Otherwise, it goes out.
 
-### 5. Ce qui ne doit jamais entrer dans le cœur
+### 5. What must never enter the core
 
-- Connecteurs (Kafka, JDBC, Parquet, CSV…)
-- Planificateurs / moteurs de requête (Calcite, Dataset engine, Stream processing)
-- Intégrations framework (Spring Boot, Quarkus, Micronaut)
-- UI / CLI / rapports / console
-- Métriques avancées, tracing, OpenTelemetry
-- Chiffrement applicatif, near-cache, off-heap (sauf si absolument critique au contrat de base — et même là, préférer un SPI)
-- Tout code qui parle HTTP, JSON, YAML, ou qui connaît un format de fichier spécifique
+- Connectors (Kafka, JDBC, Parquet, CSV…)
+- Planners / query engines (Calcite, Dataset engine, Stream processing)
+- Framework integrations (Spring Boot, Quarkus, Micronaut)
+- UI / CLI / reports / console
+- Advanced metrics, tracing, OpenTelemetry
+- Application-level encryption, near cache, off-heap (unless absolutely critical to the basic contract — and even then, prefer an SPI)
+- Any code that speaks HTTP, JSON or YAML, or that knows a specific file format
 
-### 6. Processus de revue (obligatoire pour toute PR touchant le cœur ou créant un module)
+### 6. Review process (mandatory for any PR that touches the core or creates a module)
 
-Avant la fusion, justifier les cinq réponses dans la description de la PR (voir le [modèle](../../.github/pull_request_template.md)).
-Si la PR ajoute une SPI au cœur et crée un module, évaluer séparément la SPI et son implémentation.
+Before the merge, justify the five answers in the PR description (see the [template](../../.github/pull_request_template.md)).
+If the PR adds an SPI to the core and creates a module, evaluate the SPI and its implementation separately.
 
-1. Cette logique est-elle indispensable au contrat minimal (§2) ? Quelle garantie disparaîtrait sans elle ?
-2. Un module peut-il la fournir via l’API publique ou une SPI, sans que le cœur dépende de lui ?
-3. L’un des cinq critères du §4 s’applique-t-il (par exemple une dépendance externe, un cycle de vie ou une configuration propres) ?
-4. Le cœur reste-t-il lisible et testable sans charger les modules facultatifs ? Quel test le montre ?
-5. Les tests ArchUnit passent-ils sans assouplissement des règles ? Indiquer la commande et le résultat.
+1. Is this logic indispensable to the minimal contract (§2)? Which guarantee would disappear without it?
+2. Can a module provide it through the public API or an SPI, without the core depending on that module?
+3. Does one of the five criteria of §4 apply (for example an external dependency, or a lifecycle or configuration of its own)?
+4. Does the core stay readable and testable without loading the optional modules? Which test shows it?
+5. Do the ArchUnit tests pass without relaxing the rules? Give the command and the result.
 
-Dans la section `### Modularité`, remplir le tableau du modèle ou écrire cinq réponses numérotées
-de 1 à 5 sur des lignes distinctes. Si la PR crée une SPI et son implémentation, prévoir une colonne
-pour chacune. Même une modification limitée aux tests, au build ou à la documentation du cœur
-mérite une réponse courte indiquant son effet sur le contrat. Le [contrôle de présence](../../CONTRIBUTING.fr.md#modularité)
-repère les modifications des deux modules du cœur et les nouveaux fichiers `build.gradle` ou
-`build.gradle.kts` dans les sous-projets de premier niveau. La revue humaine tranche sur le fond.
+In the `### Modularité` (Modularity) section, fill in the table of the template or write five answers numbered
+from 1 to 5 on separate lines. If the PR creates an SPI and its implementation, plan one column
+for each. Even a change limited to the tests, the build or the documentation of the core
+deserves a short answer that states its effect on the contract. The [presence check](../CONTRIBUTING.md#modularity)
+spots the changes to the two core modules and the new `build.gradle` or
+`build.gradle.kts` files in the first-level subprojects. The human review decides on the substance.
 
-**Décider de l’emplacement avec les réponses 1 à 3.**
+**Decide on the location with answers 1 to 3.**
 
-- **Cœur** envisageable uniquement pour **oui, non, non**, sous réserve des §§3 et 5.
-  Pour l’exception du §5 (chiffrement applicatif, near-cache ou off-heap), démontrer que le contrat minimal l’exige et qu’une SPI ne suffit pas.
-- **Module séparé** si la réponse 1 est **non**, la 2 **oui** ou la 3 **oui**.
-  Si l’API manque, limiter l’ajout au cœur à la SPI minimale et lui appliquer la même grille.
+- **Core** possible only for **yes, no, no**, subject to §§3 and 5.
+  For the exception of §5 (application-level encryption, near cache or off-heap), show that the minimal contract requires it and that an SPI is not enough.
+- **Separate module** if answer 1 is **no**, answer 2 is **yes** or answer 3 is **yes**.
+  If the API is missing, limit the addition to the core to the minimal SPI and apply the same grid to it.
 
-**Dans les deux cas**, les réponses 4 et 5 doivent être **oui**. Toute réponse incertaine bloque la fusion.
-Clarifier le choix ou extraire la logique concernée, puis vérifier à nouveau les cinq réponses.
+**In both cases**, answers 4 and 5 must be **yes**. Any uncertain answer blocks the merge.
+Clarify the choice or extract the logic concerned, then check the five answers again.
 
-### 7. Exemples concrets pour Legio
+### 7. Concrete examples for Legio
 
-| Fonctionnalité | Décision | Raison |
+| Feature | Decision | Reason |
 |----------------|----------|--------|
-| Map + réplication + SWIM | Cœur | Contrat de base |
-| Fichiers répliqués (`legio:`) | Module ou couche très isolée | Pas nécessaire pour 100 % des usages |
-| Dataset / SQL / Calcite | Module (`legio-sql`, `legio-dataset-*`) | Dépendances + complexité |
-| Kafka source/sink | Module | Dépendance externe |
+| Map + replication + SWIM | Core | Basic contract |
+| Replicated files (`legio:`) | Module or very isolated layer | Not necessary for 100% of uses |
+| Dataset / SQL / Calcite | Module (`legio-sql`, `legio-dataset-*`) | Dependencies + complexity |
+| Kafka source/sink | Module | External dependency |
 | Spring Boot starter | Module | Framework |
-| Near-cache / off-heap | Module ou SPI | Optimisation, pas contrat |
-| CLI / console / reports | Modules | Outils |
-| Chiffrement de bout en bout | Préférable en module / wrapper | Le cœur stocke des octets |
+| Near cache / off-heap | Module or SPI | Optimization, not contract |
+| CLI / console / reports | Modules | Tools |
+| End-to-end encryption | Preferably a module / wrapper | The core stores bytes |
 
-### 8. Règle d’or finale
-> **Si tu hésites, ça ne va pas dans le cœur.**
+### 8. Final golden rule
+> **If you hesitate, it does not go in the core.**
 
-Le cœur doit pouvoir tenir dans la tête d’une personne.  
-Chaque module doit pouvoir être ignoré sans casser le contrat de base.
+The core must fit in one person's head.  
+It must be possible to ignore each module without breaking the basic contract.

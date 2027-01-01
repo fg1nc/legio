@@ -21,7 +21,7 @@ To plug your own sign-in or your own audit into `legio-server`, write an [extens
 | Persistent maps and blocks on disk | Yes, depending on the configuration | Yes, depending on the configuration |
 | Tasks, jobs, Dataset and `legio:` files | Yes, enabled | Yes, enabled |
 | Encryption, local cache, PEM certificates, managed members | Yes, depending on the configuration | Yes, depending on the configuration |
-| Parquet and JDBC reading | Yes, [JDBC driver to provide](../../legio-console/README.md#tables-dune-base-de-données) | Yes, JDBC driver to provide |
+| Parquet and JDBC reading | Yes, [JDBC driver to provide](../../legio-console/README.md#tables-of-a-database) | Yes, JDBC driver to provide |
 | SQL | Runs the queries | Prepares and runs the queries |
 | Streaming | Yes, enabled | No |
 | Off-heap storage | Yes, depending on the configuration | No |
@@ -38,7 +38,7 @@ The server includes Calcite. Enable [JDBC](../../legio-server/README.md#jdbc) to
 ## Java application
 
 Start from the core. It is enough for partitioned maps, their replication and atomic operations on a key.
-Configure the [Maven repository and the Legio version](../../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project: the public repository `https://maven.getlegio.dev`, with no token, or GitHub Packages.
+Configure the [Maven repository and the Legio version](../REFERENCE.md#gradle-dependency-and-publishing) in your Gradle project: the public repository `https://maven.getlegio.dev`, with no token, or GitHub Packages.
 
 ```kotlin
 dependencies {
@@ -75,8 +75,8 @@ Three rules avoid most mistakes.
 | --- | --- | --- |
 | Named tasks and jobs | [`legio-compute`](../../legio-compute/README.md) and `service(ClusterExecutor.SERVICE)` | Executors. For named jobs, all the data members |
 | Indexed batches, bound to the session or detached | [`legio-batch`](../../legio-batch/README.md) and `service(ClusterExecutor.SERVICE)` | Caller and executors |
-| Batches resumed by another member | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` and `cpVoters(…)` | All the possible coordinators |
-| Batches whose code and inputs are frozen on disk | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` and `cpVoters(…)` | All the data members and all the voters |
+| Batches resumed by another member | [`legio-batch`](../../legio-batch/README.md#resume-a-batch-on-another-coordinator), `service(Batch.COORDINATION)` and `cpVoters(…)` | All the possible coordinators |
+| Batches whose code and inputs are frozen on disk | [`legio-batch`](../../legio-batch/README.md#freeze-the-code-and-the-inputs), `legio-persistence`, `service(Batch.COORDINATION)` and `cpVoters(…)` | All the data members and all the voters |
 | Batch, Dataset and export steps linked in a durable workflow | [`legio-workflow`](../../legio-workflow/README.md) | Every one that computes |
 | Workflows described in a [YAML file](workflow-files.md) | [`legio-workflow-yaml`](../../legio-workflow-yaml/README.md) | The one that submits and every one that computes |
 | Dataset | [`legio-dataset`](../../legio-dataset/README.md) and `service(Datasets.SERVICE)` | Executors |
@@ -189,4 +189,4 @@ public class Ventes {
 The encryption, local cache, PEM certificate, managed member and off-heap storage modules block
 startup if they are configured but missing. Legio does not continue silently without them.
 
-[Module reference](../../REFERENCE.md#modules) · [Member roles](../reference/member-capabilities.md#facades-and-contracts) · [Java modules (JPMS)](../../REFERENCE.md#java-modules)
+[Module reference](../REFERENCE.md#modules) · [Member roles](../reference/member-capabilities.md#facades-and-contracts) · [Java modules (JPMS)](../REFERENCE.md#java-modules)

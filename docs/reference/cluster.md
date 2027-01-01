@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](cluster.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](cluster.fr.md)
 
 <!-- Keep in sync with cluster.fr.md. -->
 
@@ -172,7 +172,7 @@ the map with a resolver keeps all the items, the one without a resolver only the
 
 Read it with `legio.clusterState()` or `state` in legio-console. Use `legio.setClusterState(ClusterState.FROZEN)` or `state FROZEN` to suspend migrations, `PASSIVE` to forbid writes as well, and `ACTIVE` to resume. Wait until the state has spread to every member before you intervene. The setting is in memory.
 
-Over HTTP, `GET` and `PUT /cluster/state` of [`legio-server`](../../legio-server/README.md#sans-jeton) require
+Over HTTP, `GET` and `PUT /cluster/state` of [`legio-server`](../../legio-server/README.md#without-a-token) require
 the operator token. Without configured authentication, `GET` is open and `PUT` answers only on the loopback interface.
 
 The data of `ClusterInfo` is always available. To display the table below,
@@ -255,7 +255,7 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
 - The topology travels in the reserved member attribute `legio.topology`; it counts in the 32
   attributes of a member. Changing it moves copies, like the arrival of a member.
 - Kubernetes: the Helm chart declares the node of each pod as the host, and its zone when the label
-  `topology.kubernetes.io/zone` is on the pod (see [the chart](../../charts/legio/README.md#topologie)).
+  `topology.kubernetes.io/zone` is on the pod (see [the chart](../../charts/legio/README.md#topology)).
 - Limit: zones of very different sizes put more load on the members of the small zones. With
   two zones, one of which has a single member, that member receives a copy of almost every partition:
   keep zones of similar sizes.
@@ -300,7 +300,7 @@ legio.cp().groups();      // the Raft groups seen by this member: role, term, le
 
 To choose the voters by identifier, use `cpVoters("A", "B", "D")` or
 `LEGIO_CP_VOTERS=A,B,D` on each member. This mode includes the members without partitions and fixes the composition of the groups.
-It enables the registry used by [Dataset jobs with recovery](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c).
+It enables the registry used by [Dataset jobs with recovery](../../legio-dataset/README.md#resume-a-job-after-the-loss-of-c).
 All voters must meet at formation. No automatic replacement
 takes the place of a lost voter. The following rules describe the automatic mode.
 
@@ -534,7 +534,7 @@ try {
   (`CpAtomicLong.MAX_ASYNC`), over all its counters: one more fails at once, with nothing
   sent. Two calls in progress may apply in either order: chain them if the order matters. Cancelling
   the future does not withdraw the command.
-- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#remote-compute-and-cp-sessions)
   reaches `get`, `set`, `addAndGet`, `getAndAdd` and `compareAndSet` over HTTP. An increment is
   written `addAndGet(name, 1)`. `getAndSet`, the functions and the asynchronous
   variants need a member of the cluster.
@@ -543,7 +543,7 @@ try {
 
 `legio.atomicReference(name, codec)` gives a `LegioReference<T>`: one value, replaced as a whole, that
 all callers see the same way. The same code runs on a member, a lite member and a
-[Nuntius client](../../legio-nuntius/README.md#référence-atomique). Without a codec, the value is text. On a
+[Nuntius client](../../legio-nuntius/README.md#atomic-reference). Without a codec, the value is text. On a
 member, `legio.cp().atomicReference(name, codec)` gives the same reference.
 
 ```java
@@ -607,7 +607,7 @@ Demo: `./gradlew demo -Pdemo=cp-reference`.
 
 `legio.countDownLatch(name)` gives a `LegioCountDownLatch`: a count that all the cluster shares, and whose
 waiters go on together once it reaches zero. The same code runs on a member, a lite member and a
-[Nuntius client](../../legio-nuntius/README.md#compte-à-rebours). On a member,
+[Nuntius client](../../legio-nuntius/README.md#countdown-latch). On a member,
 `legio.cp().countDownLatch(name)` gives the same latch.
 
 ```java
@@ -711,7 +711,7 @@ comptes.delete("carol");                     // like remove, without bringing ba
   `UnknownOutcomeException`: it is applied once or not at all, possibly shortly after. Read the key before you
   call again: a second call is a new write, and a second `putIfAbsent` can find the value of the first.
   A value of its own for each caller (a name, a UUID) tells them apart.
-- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+- **From Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#remote-compute-and-cp-sessions)
   reads and writes the maps that hold text, or a type that a `Codec` writes as text. `putIfAbsent`, `set` and `delete` need a server
   with the capability `cp-map-writes/1`. A transaction is written as a list of expected and new values.
 - **Upgrade from 0.9.0.** The log and the snapshots on disk open unchanged, once

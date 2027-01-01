@@ -74,7 +74,7 @@ builder.export("report", new Report(totals), "parcels", "late_parcels");
 Workflow workflow = builder.build();
 ```
 
-`parcels` est le nom d’une `ExportDestination`, une classe de votre application présente sur chaque membre. L’adresse et le mot de passe de la base restent dans cette classe, jamais dans le workflow. Voir [Exporter un résultat](../../legio-workflow/README.md#exporter-un-résultat).
+`parcels` est le nom d’une `ExportDestination`, une classe de votre application présente sur chaque membre. L’adresse et le mot de passe de la base restent dans cette classe, jamais dans le workflow. Voir [Exporter un résultat](../../legio-workflow/README.fr.md#exporter-un-résultat).
 
 ## 4. Soumettre et suivre
 
@@ -95,7 +95,7 @@ Envoyer deux fois la même demande ne lance rien de plus. Un autre code, une aut
 | Une étape échoue | Les étapes qui ne la lisent pas finissent, puis le workflow passe à `FAILED` | Corrigez, puis soumettez sous un autre identifiant |
 | Vous annulez, même pendant un export | Les calculs s’arrêtent. L’export en cours est écrit en entier ou pas du tout | Regardez la table avant de recommencer |
 
-Pour la configuration des membres, voir [Exécuter un workflow](../../legio-workflow/README.md#exécuter-un-workflow).
+Pour la configuration des membres, voir [Exécuter un workflow](../../legio-workflow/README.fr.md#exécuter-un-workflow).
 
 ### Voir l’exécution
 
@@ -114,7 +114,7 @@ Pour savoir pourquoi un workflow a duré plus longtemps que la veille, cochez le
 Un workflow [décrit dans un fichier](workflow-files.fr.md#revoir-le-fichier-dans-la-page-web) a aussi un onglet **Fichier**.
 
 En Java, `workflows.history(id)` rend les mêmes faits. Voir
-[Comprendre une exécution](../../legio-workflow/README.md#comprendre-une-exécution).
+[Comprendre une exécution](../../legio-workflow/README.fr.md#comprendre-une-exécution).
 
 ## 5. Effacer un workflow terminé
 
@@ -147,4 +147,4 @@ Les étapes présentes dans la sauvegarde sont reprises, les autres sont calcul�
 
 Cette garantie s’arrête dans deux cas. Si vos tâches ne rendent pas toujours le même résultat, les maps recalculées peuvent différer des lignes déjà exportées. Si la base est restaurée à une date antérieure à l’export et que son étape était finie, rien ne le refait : effacez le workflow, puis soumettez-le.
 
-Entraînez-vous sur des machines d’essai. Voir [Repartir d’une sauvegarde](../../legio-workflow/README.md#repartir-dune-sauvegarde) et [Persistance et restauration](persistence.fr.md).
+Entraînez-vous sur des machines d’essai. Voir [Repartir d’une sauvegarde](../../legio-workflow/README.fr.md#repartir-dune-sauvegarde) et [Persistance et restauration](persistence.fr.md).

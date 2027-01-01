@@ -95,7 +95,7 @@ in the client terminal.
 
 ## Next steps
 
-The [HTTP v1 contract](https://github.com/fg1nc/legio/blob/main/clients/README.md) (in French) describes the encoding of keys, the
+The [HTTP v1 contract](https://github.com/fg1nc/legio/blob/main/clients/README.md) describes the encoding of keys, the
 statuses, the errors, the tokens and the per-request consistency. The
 [OpenAPI contract](https://github.com/fg1nc/legio/blob/main/clients/openapi.yaml) gives it in a
 form a tool can read.

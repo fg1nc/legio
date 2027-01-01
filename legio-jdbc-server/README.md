@@ -1,17 +1,21 @@
-# Publier des tables JDBC sur un membre Legio
+<!-- Keep in sync with README.fr.md. -->
 
-Avec [legio-server](../legio-server/README.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
+# Publish JDBC tables on a Legio member
 
-Ajoutez `io.fginc.legio:legio-jdbc-server` au classpath du membre qui reçoit les requêtes (JDK 25).
-Les exécuteurs doivent disposer de [legio-sql](../legio-sql/README.md) et de `legio-dataset`
-avec `service(Datasets.SERVICE)`. Aucun port JDBC ne s’ouvre automatiquement.
-Le [guide du pilote](../legio-jdbc/README.md) présente la démo et la configuration de DBeaver.
+[Français](README.fr.md)
 
-## Sur le poste local
+With [legio-server](../legio-server/README.md#jdbc), enable the service directly with `--jdbc --jdbc-tables=orders`.
 
-Sur un membre existant, déclarez les colonnes d’une map dont les valeurs sont des `Row`.
-Les noms de maps sont exacts. L’accès exige à la fois une déclaration dans `SqlMaps` et
-l’autorisation explicite du service. Une déclaration seule ne crée aucune map.
+Add `io.fginc.legio:legio-jdbc-server` to the classpath of the member that receives the queries (JDK 25).
+The executors must have [legio-sql](../legio-sql/README.md) and `legio-dataset`
+with `service(Datasets.SERVICE)`. No JDBC port opens automatically.
+The [driver guide](../legio-jdbc/README.md) presents the demo and the configuration of DBeaver.
+
+## On the local machine
+
+On an existing member, declare the columns of a map whose values are `Row` objects.
+Map names are exact. Access requires both a declaration in `SqlMaps` and
+the explicit permission of the service. A declaration alone creates no map.
 
 ```java
 SqlMaps.of(node).declare("orders", SqlSchema.of(
@@ -20,19 +24,19 @@ SqlMaps.of(node).declare("orders", SqlSchema.of(
         new SqlColumn("amount", SqlType.BIGINT)));
 
 try (var jdbc = JdbcServer.on(node).localTables("orders").start()) {
-    // Conserver le serveur ouvert pendant l'utilisation de jdbc:legio://127.0.0.1:8765
+    // Keep the server open while jdbc:legio://127.0.0.1:8765 is in use
 }
 ```
 
-`JdbcServer` se trouve dans `io.fginc.legio.jdbc.server`. Les déclarations sont partagées entre
-membres. Sans persistance du catalogue, renouvelez-les après l’arrêt complet du cluster. Fermer le service laisse le membre actif.
-Le membre planifie une seule requête et le moteur Dataset distribue le travail sur les partitions.
+`JdbcServer` is in `io.fginc.legio.jdbc.server`. The declarations are shared between
+members. Without persistence of the catalog, repeat them after a full stop of the cluster. Closing the service leaves the member active.
+The member plans a single query and the Dataset engine distributes the work over the partitions.
 
-## Accès distant
+## Remote access
 
-L’écoute hors boucle locale exige TLS et au moins un lecteur nommé. Fournissez le contexte TLS
-du serveur et un vérificateur de mot de passe par lecteur. Cet exemple suppose que l’application
-dispose d’un `SSLContext` nommé `tls` et d’un service d’identités nommé `accounts`.
+Listening outside the loopback interface requires TLS and at least one named reader. Supply the TLS context
+of the server and one password verifier per reader. This example assumes that the application
+has an `SSLContext` named `tls` and an identity service named `accounts`.
 
 ```java
 var jdbc = JdbcServer.on(node)
@@ -43,135 +47,135 @@ var jdbc = JdbcServer.on(node)
         .start();
 ```
 
-Le serveur vérifie HTTP Basic à chaque requête, y compris pour les pages suivantes.
-Le vérificateur doit accepter des appels concurrents. Ne journalisez ni les mots de passe ni les valeurs SQL.
-Les traces détaillées de Calcite peuvent contenir les valeurs liées. Réservez ce service à un réseau
-de confiance, protégez le port et appliquez des limites de connexions et de durée au niveau réseau.
-Le mode local anonyme est incompatible avec les lecteurs nommés.
+The server checks HTTP Basic at each request, including for the following pages.
+The verifier must accept concurrent calls. Log neither the passwords nor the SQL values.
+The detailed traces of Calcite can contain the bound values. Keep this service for a trusted
+network, protect the port and apply connection and duration limits at the network level.
+The anonymous local mode is incompatible with named readers.
 
-Pour un annuaire, `.signIn(authenticator, droits)` reconnaît d’autres appelants après les lecteurs nommés.
-`JdbcRights` répond à chaque requête pour la lecture, l’écriture et la suppression de chaque map. Les lecteurs nommés
-deviennent alors facultatifs. `.audit(...)` reçoit un `JdbcOperation` par opération, avant la réponse, refus compris.
-Il donne l’appelant, les tables, le résultat et jamais le texte SQL ni les valeurs. L’appelant attend la fin de
-l’appel et ne reçoit aucune réponse après une exception. [legio-server](../legio-server/README.md#jdbc-et-extensions)
-relie ces deux points à ses extensions.
+For a directory, `.signIn(authenticator, rights)` recognizes other callers after the named readers.
+`JdbcRights` answers at each request for the read, write and deletion of each map. Named readers
+then become optional. `.audit(...)` receives one `JdbcOperation` per operation, before the response, refusals included.
+It gives the caller, the tables and the result, and never the SQL text nor the values. The caller waits for the end of
+the call and receives no response after an exception. [legio-server](../legio-server/README.md#jdbc-and-extensions)
+connects these two points to its extensions.
 
-Un lecteur voit toutes les lignes et colonnes des seules maps autorisées. Le serveur vérifie à nouveau
-les déclarations avant chaque page. Retirer une déclaration avec `SqlMaps.remove` rend les lectures suivantes
-indisponibles et conserve les données. Les lignes déjà reçues par le client restent lisibles.
+A reader sees all the rows and columns of the allowed maps only. The server checks the declarations
+again before each page. Removing a declaration with `SqlMaps.remove` makes the following reads
+unavailable and keeps the data. The rows the client has already received stay readable.
 
-## Écritures par clé
+## Writes by key
 
-Sur [legio-server](../legio-server/README.md#tables-gérées-et-écritures), les écritures exigent une autorisation par nom de map.
-Dans une application embarquée, ajoutez `.writableTables("reporting", "customers")` après `.reader(...)` pour
-le compte concerné, ou `.writableTables("", "customers")` après `.localTables()` en local.
-Le droit inclut la création et la lecture. `.discoverMaps(true)` ne donne aucun droit d’écriture.
+On [legio-server](../legio-server/README.md#managed-tables-and-writes), writes require a permission per map name.
+In an embedded application, add `.writableTables("reporting", "customers")` after `.reader(...)` for
+the account concerned, or `.writableTables("", "customers")` after `.localTables()` locally.
+The right includes creation and reading. `.discoverMaps(true)` gives no right to write.
 
-- `CREATE TABLE` accepte des identifiants simples sans guillemets. Les colonnes sont normalisées en minuscules.
-  La clé primaire simple, indiquée sur la colonne, est de type INTEGER, BIGINT ou VARCHAR.
-  Autres types possibles pour les valeurs BOOLEAN, DATE, DOUBLE et DECIMAL(p,s).
-  VARCHAR accepte une longueur maximale. `NOT NULL` est vérifié lors des écritures.
-- `INSERT` prend une seule ligne et refuse les doublons avec SQLState `23505`.
-  `UPDATE` et `DELETE` exigent une égalité sur la clé primaire immuable et renvoient 0 ou 1.
-  Les valeurs et la clé acceptent des marqueurs `?`. Utilisez `PreparedStatement` pour les entrées externes.
-- L’écriture conditionnelle s’applique à une clé. En cas de conflit, `40001` signale la modification concurrente.
-  Après `40003` ou une perte de connexion, relisez la ligne avant de décider de réessayer.
-  Les transactions et les expressions de mise à jour sont exclues.
-- Utilisez la même version sur tous les membres avant de créer des tables. Les déclarations Java restent
-  distinctes. Les tables gérées ne peuvent être remplacées ou retirées avec `SqlMaps.declare` ou `remove`.
+- `CREATE TABLE` accepts simple identifiers without quotes. The columns are normalized to lowercase.
+  The single-column primary key, given on the column, is of type INTEGER, BIGINT or VARCHAR.
+  Other possible types for the values: BOOLEAN, DATE, DOUBLE and DECIMAL(p,s).
+  VARCHAR accepts a maximum length. `NOT NULL` is checked on writes.
+- `INSERT` takes a single row and refuses duplicates with SQLState `23505`.
+  `UPDATE` and `DELETE` require an equality on the immutable primary key and return 0 or 1.
+  The values and the key accept `?` markers. Use `PreparedStatement` for external input.
+- The conditional write applies to one key. On a conflict, `40001` reports the concurrent change.
+  After `40003` or a lost connection, read the row again before you decide to retry.
+  Transactions and update expressions are excluded.
+- Use the same version on all members before you create tables. Java declarations stay
+  separate. Managed tables cannot be replaced or removed with `SqlMaps.declare` or `remove`.
 
-## UPSERT et lots JDBC
+## UPSERT and JDBC batches
 
-`UPSERT INTO customers (id, name) VALUES (42, 'Camille')` ajoute ou remplace **la ligne entière**.
-Une colonne nullable omise prend la valeur `NULL`, même si la ligne existait. Pour ne modifier que
-les colonnes citées, utilisez `UPDATE`. Un UPSERT réussi compte pour une ligne. Une entrée Java
-incompatible ou un changement concurrent de la ligne entre la lecture et l’écriture provoque une erreur.
+`UPSERT INTO customers (id, name) VALUES (42, 'Camille')` adds or replaces **the whole row**.
+An omitted nullable column takes the value `NULL`, even if the row existed. To change only
+the columns named, use `UPDATE`. A successful UPSERT counts as one row. An incompatible Java
+entry, or a concurrent change of the row between the read and the write, causes an error.
 
-`Statement` et `PreparedStatement` acceptent `addBatch()`, `executeBatch()` et `executeLargeBatch()`
-pour `INSERT`, `UPSERT`, `UPDATE` et `DELETE`. Un appel envoie au plus 256 opérations dans une
-requête Protobuf de 1 Mio au maximum. Le serveur vérifie la syntaxe, les droits et les paramètres typés
-avant la première écriture. Les lectures et les changements de schéma sont refusés dans un lot.
+`Statement` and `PreparedStatement` accept `addBatch()`, `executeBatch()` and `executeLargeBatch()`
+for `INSERT`, `UPSERT`, `UPDATE` and `DELETE`. One call sends at most 256 operations in a
+Protobuf request of 1 MiB at most. The server checks the syntax, the rights and the typed parameters
+before the first write. Reads and schema changes are refused in a batch.
 
-Les opérations s’exécutent dans l’ordre en autocommit. Chaque compteur vaut 0 ou 1.
-La première erreur interrompt le lot et les écritures réussies restent acquises. Le pilote Legio
-restitue leur préfixe dans `BatchUpdateException.getUpdateCounts()`. Sur une perte de réponse,
-aucun compteur ne peut être confirmé. Le pilote signale alors `40003` et ne rejoue rien.
-Vérifiez les clés avant toute reprise. Le pilote Avatica générique ne décode pas les compteurs partiels.
+The operations run in order, in autocommit. Each count is 0 or 1.
+The first error interrupts the batch and the successful writes stay in place. The Legio driver
+returns their prefix in `BatchUpdateException.getUpdateCounts()`. When a response is lost,
+no count can be confirmed. The driver then reports `40003` and replays nothing.
+Check the keys before you resume. The generic Avatica driver does not decode partial counts.
 
-## Ajouter une colonne
+## Add a column
 
-Sur une table gérée accessible en écriture, exécutez par exemple
+On a managed table that you can write to, run for example
 
 ```sql
 ALTER TABLE customers ADD COLUMN postal_code VARCHAR(12);
 ```
 
-La commande ajoute une seule colonne nullable à la fin du schéma, dans la limite de 256 colonnes.
-Les mots-clés `COLUMN` et `NULL` sont facultatifs. Les clauses `NOT NULL`, `DEFAULT` et
-`PRIMARY KEY` sont refusées. Une map déclarée depuis Java ou découverte reste en lecture seule.
+The command adds a single nullable column at the end of the schema, up to 256 columns.
+The keywords `COLUMN` and `NULL` are optional. The clauses `NOT NULL`, `DEFAULT` and
+`PRIMARY KEY` are refused. A map declared from Java or discovered stays read-only.
 
-Seul le catalogue change. Les anciennes lignes restent intactes dans la map et SQL renvoie
-`NULL` pour la nouvelle colonne. La prochaine mise à jour de chaque ligne lui donne sa forme complète.
-Rafraîchissez les métadonnées JDBC et préparez à nouveau les instructions qui utilisent cette table.
-Pour continuer à insérer les données de l’ancien schéma, indiquez les noms des colonnes dans `INSERT`.
+Only the catalog changes. The old rows stay intact in the map and SQL returns
+`NULL` for the new column. The next update of each row gives it its complete form.
+Refresh the JDBC metadata and prepare the statements that use this table again.
+To keep inserting data of the old schema, give the column names in `INSERT`.
 
-## Vider ou supprimer une table gérée
+## Empty or drop a managed table
 
-Ces commandes exigent deux autorisations sur le même nom. Dans une application embarquée,
-ajoutez `.destructiveTables("reporting", "customers")` après
-`.writableTables("reporting", "customers")`. Par défaut, même un compte avec accès en écriture
-ne peut ni vider ni supprimer la table. Une map déclarée depuis Java ou découverte est toujours protégée.
+These commands require two permissions on the same name. In an embedded application,
+add `.destructiveTables("reporting", "customers")` after
+`.writableTables("reporting", "customers")`. By default, even an account with write access
+can neither empty nor drop the table. A map declared from Java or discovered is always protected.
 
-- `TRUNCATE TABLE customers` vide les lignes et conserve les colonnes, leurs contraintes et la clé.
-- `DROP TABLE customers` vide les lignes puis retire la définition du catalogue. Recréer la table sous
-  le même nom lui donne une nouvelle identité.
+- `TRUNCATE TABLE customers` deletes the rows and keeps the columns, their constraints and the key.
+- `DROP TABLE customers` deletes the rows then removes the definition from the catalog. Creating the table again under
+  the same name gives it a new identity.
 
-Les deux opérations renvoient 0. Préparez à nouveau les instructions concernées, y compris après
-`TRUNCATE`. Les autres écritures JDBC sur la table sont exclues pendant l’opération dans un cluster sain.
-Suspendez les accès Java directs et réservez la map à la table. Une ligne écrite en Java sous la même
-forme qu’une ligne JDBC est indiscernable et sera supprimée aussi. Les données hors de la map, par
-exemple dans un stockage externe chargé à la demande, ne sont pas parcourues.
+Both operations return 0. Prepare the statements concerned again, including after
+`TRUNCATE`. The other JDBC writes on the table are excluded during the operation in a healthy cluster.
+Suspend direct Java access and reserve the map for the table. A row written in Java in the same
+form as a JDBC row cannot be told apart and will be deleted too. The data outside the map, for
+example in an external storage loaded by read-through, is not scanned.
 
-Le serveur vérifie toutes les lignes avant la première suppression, puis les relit et les retire
-conditionnellement, clé par clé. Prévoyez deux parcours de la map. La suppression sur plusieurs
-partitions n’est pas atomique. Une panne peut laisser une table partiellement vidée. En cas de
-coupure ou de SQLState `40003`, vérifiez les lignes restantes et le catalogue avant de réessayer.
+The server checks all the rows before the first deletion, then reads them again and removes them
+conditionally, key by key. Plan for two scans of the map. The deletion over several
+partitions is not atomic. A failure can leave a table partly emptied. After an
+interruption or SQLState `40003`, check the remaining rows and the catalog before you retry.
 
-## Limites d’exécution
+## Execution limits
 
-| Ressource | Limite |
+| Resource | Limit |
 | --- | --- |
-| Appels HTTP en traitement | 32 par service |
-| Requête Protobuf et texte SQL | 1 Mio et 65 536 caractères |
-| Sessions, statements et curseurs | 64 sessions par lecteur, 64 statements par session et 16 curseurs actifs par lecteur |
-| Inactivité du client | 15 minutes par session et 60 secondes par curseur, nettoyage toutes les 15 secondes |
-| Attente des lignes par appel | 15 secondes, puis une page courte ou vide et le pilote redemande la suite |
-| Résultat SQL | 100 000 lignes par défaut, dépassement signalé par une erreur |
-| Métadonnées | 20 000 lignes par réponse |
-| Page et file de lecture | chacune au plus 128 lignes et environ 1 Mio de valeurs |
+| HTTP calls being processed | 32 per service |
+| Protobuf request and SQL text | 1 MiB and 65,536 characters |
+| Sessions, statements and cursors | 64 sessions per reader, 64 statements per session and 16 active cursors per reader |
+| Client inactivity | 15 minutes per session and 60 seconds per cursor, cleanup every 15 seconds |
+| Wait for rows per call | 15 seconds, then a short or empty page and the driver asks for the rest again |
+| SQL result | 100,000 rows by default, an excess is reported by an error |
+| Metadata | 20,000 rows per response |
+| Page and read queue | each at most 128 rows and about 1 MiB of values |
 
-Un `SELECT` avec `clé = ?` ou `clé IN (…)` sur la clé primaire d’une table gérée ne lit que ces lignes. Les autres
-conditions parcourent la table. Chaque partition s’arrête au nombre de lignes demandé par `Statement.setMaxRows`, ou à la
-limite du service, si la requête n’agrège pas et qu’aucun de ses calculs ne peut échouer.
+A `SELECT` with `key = ?` or `key IN (…)` on the primary key of a managed table reads only those rows. The other
+conditions scan the table. Each partition stops at the number of rows requested by `Statement.setMaxRows`, or at the
+limit of the service, if the query does not aggregate and none of its computations can fail.
 
-Le moteur calcule les partitions avant de parcourir les résultats. Ces limites bornent le transfert
-JDBC et la file de lecture sur le membre, sans limiter la mémoire totale du calcul distribué.
-Une ligne trop volumineuse échoue. Une erreur peut survenir après la livraison de premières pages.
-Fermer le statement interrompt le parcours et demande l’annulation du calcul. Les tâches déjà lancées
-peuvent encore se terminer.
+The engine computes the partitions before it goes through the results. These limits bound the JDBC
+transfer and the read queue on the member, without limiting the total memory of the distributed computation.
+A row that is too large fails. An error can occur after the first pages have been delivered.
+Closing the statement interrupts the scan and requests the cancellation of the computation. The tasks already started
+can still finish.
 
-Une requête peut calculer aussi longtemps que nécessaire, avant la première ligne comme entre deux pages.
-Le délai d’inactivité court seulement quand le client ne demande plus rien. Son curseur, son calcul et sa
-place sont alors libérés. Pendant le calcul, le pilote Legio et le pilote Avatica standard redemandent la
-suite sans intervention de l’application. Un proxy devant le service doit laisser plus de 15 secondes à une
-réponse. Pour borner la durée d’une lecture, utilisez `Statement.setQueryTimeout` avec le
-[pilote Legio](../legio-jdbc/README.md#lectures-longues).
+A query can compute for as long as it needs, before the first row as well as between two pages.
+The inactivity timeout runs only when the client no longer asks for anything. Its cursor, its computation and its
+place are then freed. During the computation, the Legio driver and the standard Avatica driver ask for the
+rest again without any action from the application. A proxy in front of the service must allow more than 15 seconds for a
+response. To bound the duration of a read, use `Statement.setQueryTimeout` with the
+[Legio driver](../legio-jdbc/README.md#long-reads).
 
-## Vérification
+## Verification
 
 ```sh
 ./gradlew :legio-jdbc:build :legio-jdbc-server:build :legio-sql:check
 ```
 
-Les tests démarrent de vrais membres, interrogent le service avec les deux pilotes et vérifient
-la séparation des lecteurs. Le test HTTPS crée un certificat éphémère et lance une JVM cliente isolée.
+The tests start real members, query the service with both drivers and check
+that readers are kept separate. The HTTPS test creates a temporary certificate and starts an isolated client JVM.

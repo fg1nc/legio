@@ -254,7 +254,7 @@ The demo [`sql-parquet`](https://github.com/fg1nc/legio/blob/main/legio-examples
    Each node aggregates the rows it holds, then the partial results are merged per city.
 3. **Compare.** The same query, run directly on the file, gives the same result.
 
-To choose between the two, see [load the file or query it](../../legio-sql/README.md#charger-un-fichier-parquet-ou-linterroger-directement) (in French).
+To choose between the two, see [load the file or query it](../../legio-sql/README.md#load-a-parquet-file-or-query-it-directly).
 
 ## CPython and Arrow
 
@@ -279,7 +279,7 @@ Import the repository as a Gradle project in your IDE and open, for example,
 Ask for the quick documentation on `range`, `filter` or `take` to see the bounds, the moment the
 computation starts and the data returned. The Javadoc is in English.
 
-In an external project, import the [Gradle dependency](../../REFERENCE.md#gradle-dependency-and-publishing)
+In an external project, import the [Gradle dependency](../REFERENCE.md#gradle-dependency-and-publishing)
 and download the sources or the Javadoc **of the same version** in the IDE. The module
 `io.fginc.legio:legio` provides both archives. To run your own lambdas, follow the
 [compute guide](../guides/compute.md) to allow their classes on the members.

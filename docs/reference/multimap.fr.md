@@ -1,4 +1,4 @@
-[Guides Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](multimap.md)
+[Guides Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](multimap.md)
 
 <!-- Garder synchronisé avec multimap.md. -->
 
@@ -29,7 +29,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 Lancez `./gradlew demo -Pdemo=multimap` pour voir deux membres écrire sous la même clé.
 
 Les types sont `io.fginc.legio.api.Legio` et `io.fginc.legio.api.LegioMultiMap`. Les membres ont besoin
-du module [`legio-collections`](../../legio-collections/README.md), tous dans la même version. Le serveur l’inclut. Pour des clés et
+du module [`legio-collections`](../../legio-collections/README.fr.md), tous dans la même version. Le serveur l’inclut. Pour des clés et
 des valeurs autres que du texte, donnez un `Codec` pour chacune, comme pour une [map](maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client) :
 
 ```java
@@ -114,6 +114,6 @@ Les valeurs restent en mémoire. Ni le chiffrement des maps ni les maps persista
 ## En HTTP
 
 Nuntius utilise la capacité `multimap/1`, que le serveur [annonce](maps.fr.md#capacités-dun-serveur). Un serveur
-qui ne l’a pas ignore les routes et ne change rien. Les [routes](../../legio-server/README.md#structures-distribuées)
+qui ne l’a pas ignore les routes et ne change rien. Les [routes](../../legio-server/README.fr.md#structures-distribuées)
 suivent les droits donnés au nom exact : `read=orders` pour `values` et `count`, `rw=orders` pour les
 modifications. Le client Python offre les mêmes opérations avec `multi_map("orders")`.

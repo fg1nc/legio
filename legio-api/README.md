@@ -1,9 +1,13 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # Legio API · Java 17
 
-`io.fginc.legio:legio-api` contient le contrat applicatif. Il ne dépend que du JDK.
-Pour les maps, le module métier peut se limiter à cette dépendance.
-Pour les vues Dataset, Streaming et Fichiers, ajoutez [legio-operations-api](../legio-operations-api/README.md).
-Nuntius et les moteurs concernés apportent ces contrats portables.
+[Français](README.fr.md)
+
+`io.fginc.legio:legio-api` contains the application contract. It depends only on the JDK.
+For maps, the business module can depend on this artifact alone.
+For the Dataset, Streaming and Files views, add [legio-operations-api](../legio-operations-api/README.md).
+Nuntius and the engines concerned bring these portable contracts.
 
 ```java
 import io.fginc.legio.api.Legio;
@@ -15,30 +19,30 @@ class Capitales {
 }
 ```
 
-| Initialisation | Dépendance directe | Java |
+| Initialization | Direct dependency | Java |
 | --- | --- | --- |
 | [`Nuntius.connect(uri, token)`](../legio-nuntius/README.md) | `io.fginc.legio:legio-nuntius` | 17+ |
 | [`LegioNode.start(config)`](../legio-core/README.md) | `io.fginc.legio:legio` | 25+ |
 
-Utilisez la même version pour les trois artefacts. La fermeture d’un client
-arrête ses échanges HTTP. La fermeture d’un membre le fait quitter le cluster.
+Use the same version for the three artifacts. Closing a client
+stops its HTTP exchanges. Closing a member makes it leave the cluster.
 
-### Rendus de commandes
+### Command output
 
-Les trois classes `ComputeLines`, `MapLines` et `ServiceLines` se trouvent dans
-`io.fginc.legio.operations` de [legio-operations-api](../legio-operations-api/README.md).
-Les applications qui les appellent directement doivent inclure [legio-render](../legio-render/README.md)
-à l’exécution (Java 21 minimum pour ce module). La CLI et les rapports le font déjà. Aucune dépendance supplémentaire
-pour le contrat applicatif `Legio`.
+The three classes `ComputeLines`, `MapLines` and `ServiceLines` are in
+`io.fginc.legio.operations` of [legio-operations-api](../legio-operations-api/README.md).
+Applications that call them directly must include [legio-render](../legio-render/README.md)
+at runtime (Java 21 minimum for this module). The CLI and the reports already do. The application contract `Legio`
+needs no additional dependency.
 
-## Maps de chaînes
+## String maps
 
-`map(nom)` donne une `io.fginc.legio.api.LegioMap<String, String>` avec `name`, `get`,
-`containsKey`, `put` avec ou sans `Duration`, et `remove`. Une écriture ou une
-suppression renvoie la valeur précédente, y compris si elle est vide. Une absence
-donne `null`. Les [limites HTTP](../clients/README.md) s’appliquent en accès distant.
+`map(name)` gives an `io.fginc.legio.api.LegioMap<String, String>` with `name`, `get`,
+`containsKey`, `put` with or without a `Duration`, and `remove`. A write or a
+removal returns the previous value, even if it is empty. An absence
+gives `null`. The [HTTP limits](../clients/README.md) apply to remote access.
 
-## Maps typées
+## Typed maps
 
 ```java
 import io.fginc.legio.api.Codec;
@@ -66,69 +70,69 @@ class Stock {
 }
 ```
 
-Les codecs s’exécutent chez l’appelant. Les clés et les valeurs restent des chaînes dans le moteur.
-`Codec.TEXT` préserve le texte, `INTEGER` et `LONG` utilisent les formats décimaux signés
-sur 32 et 64 bits, `UUID_TEXT` la forme canonique minuscule avec tirets. Un client Python
-peut ainsi lire la clé `42`, représentée par `"42"` pour les clients texte.
+The codecs run on the caller's side. Keys and values stay strings in the engine.
+`Codec.TEXT` preserves the text, `INTEGER` and `LONG` use the signed decimal formats
+on 32 and 64 bits, and `UUID_TEXT` uses the canonical lowercase form with hyphens. A Python client
+can therefore read the key `42`, represented by `"42"` for text clients.
 
-Pour un type métier, `Codec.of(encodeur, décodeur)` attend deux conversions inverses.
-Une clé doit toujours produire le même texte et deux clés distinctes doivent rester distinctes.
-Utilisez les mêmes codecs sur toute la map. Une valeur texte incompatible peut provoquer
-une erreur de décodage de la valeur précédente après une écriture réussie.
+For a business type, `Codec.of(encoder, decoder)` expects two conversions that are the inverse of each other.
+A key must always produce the same text, and two distinct keys must stay distinct.
+Use the same codecs on the whole map. An incompatible text value can cause
+an error when the previous value is decoded after a successful write.
 
-- `putIfAbsent(k,v,durée)` insère avec une durée de vie dans la même opération atomique. Une valeur
-  présente garde la sienne. C’est une [opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur).
-- `put(k,v,durée,inactivité)` et `putIfAbsent(k,v,durée,inactivité)` fixent les deux limites de l’entrée, zéro
-  désactivant l’une ou l’autre. `setTtl(k,durée)` change la durée de vie sans envoyer la valeur et renvoie `false` si
-  l’entrée est absente ou expirée. Ces opérations sont facultatives aussi. Voir les
-  [limites d’une entrée](../docs/reference/maps.fr.md#limites-dune-entrée).
-- `putIfAbsent(k,v)`, `replace(k,v)`, `replace(k,attendu,v)` et `remove(k,attendu)` renvoient
-  un booléen. La comparaison et la mutation forment une seule opération sur le primaire.
-- `getAll` et `removeAll` renvoient les entrées présentes. `putAll` écrit les associations.
-  Un lot de 64 entrées au plus utilise une requête HTTP. Chaque clé est traitée atomiquement.
-  En cas d’erreur, une partie du lot peut déjà être appliquée. Vérifiez les clés avant de réessayer.
-- `removeAll(predicate)` et `executeOnEntries(processor, predicate)` agissent sur les entrées qui vérifient un
-  `MapPredicate`, trouvées par les membres, et renvoient leur nombre. Elles sont facultatives et réservées à
-  l’opérateur en HTTP. Voir [les garanties et les limites](../docs/reference/maps.fr.md#entrées-qui-vérifient-un-prédicat).
-- `page(curseur, limite)` lit de 1 à 64 entrées au maximum, dans l’ordre du moteur.
-  Un curseur est opaque, propre à la map et réutilisable sur un autre membre du cluster.
-  Le contenu peut évoluer entre deux pages. `next() == null` indique la fin.
-- `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` et `putAllAsync` rendent un `CompletableFuture`, sans
-  retenir de thread pendant l’attente du réseau. 1 024 opérations au plus sont en cours par membre ou client. Voir
-  [les règles, l’annulation et un exemple](../docs/reference/maps.fr.md#opérations-asynchrones).
-- `addEntryListener` écoute la map, une clé ou les entrées d’un `MapPredicate`, filtrées par les membres
-  qui les détiennent. C’est une opération facultative. Voir
-  [les règles et les pertes](../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
-  Une [map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) a les mêmes méthodes. Une file et un ensemble ont
-  [`addItemListener`](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
-- `follow(prédicat, suiveur)` donne les entrées qui vérifient un `MapPredicate`, puis chacun de leurs changements. C’est une
-  opération facultative. Pour lire le résultat comme une map locale, prenez `QueryCache`. Voir
-  [la vue locale par requête](../docs/reference/maps.fr.md#vue-locale-par-requête).
-- `evict(k)` et `evictAll()` retirent des entrées de la mémoire sans toucher à la base placée derrière la map.
-  `putTransient(k,v)` écrit une valeur que cette base ne voit pas, `flush()` y fait écrire ce qui attend et
-  `loadAll(clés, remplacer)` y relit 64 clés au plus. Ces opérations sont facultatives. Voir
-  [leurs garanties](../docs/reference/maps.fr.md#agir-sur-la-mémoire-ou-sur-le-stockage-seulement).
-- `Consistency.ONE`, `QUORUM`, `ALL` et `AVAILABLE` concernent les opérations sur clé
-  et les lots. `size`, `clear` et `page` gardent leur portée globale. Le serveur réserve `clear` à l’opérateur.
-- `replicatedMap("tarifs", Codec.INTEGER, Codec.LONG)` renvoie une `LegioEntries`
-  sur la copie du membre contacté. Elle propose `name`, `get`, `put`, `remove`, `containsKey`,
-  `size`, `clear` et `addEntryListener`. Les modifications se propagent de façon asynchrone, y compris vers les membres lite.
+- `putIfAbsent(k,v,ttl)` inserts with a lifetime in the same atomic operation. A value
+  already present keeps its own. It is an [optional operation](../docs/reference/maps.md#capabilities-of-a-server).
+- `put(k,v,ttl,idle)` and `putIfAbsent(k,v,ttl,idle)` set the two limits of the entry, where zero
+  disables either one. `setTtl(k,ttl)` changes the lifetime without sending the value and returns `false` if
+  the entry is absent or expired. These operations are optional too. See the
+  [limits of an entry](../docs/reference/maps.md#limits-of-one-entry).
+- `putIfAbsent(k,v)`, `replace(k,v)`, `replace(k,expected,v)` and `remove(k,expected)` return
+  a boolean. The comparison and the mutation form a single operation on the primary.
+- `getAll` and `removeAll` return the entries that are present. `putAll` writes the associations.
+  A batch of at most 64 entries uses one HTTP request. Each key is processed atomically.
+  After an error, a part of the batch may already be applied. Check the keys before you retry.
+- `removeAll(predicate)` and `executeOnEntries(processor, predicate)` act on the entries that match a
+  `MapPredicate`, found by the members, and return their number. They are optional and reserved for
+  the operator over HTTP. See [the guarantees and the limits](../docs/reference/maps.md#entries-that-match-a-predicate).
+- `page(cursor, limit)` reads from 1 to at most 64 entries, in the order of the engine.
+  A cursor is opaque, specific to the map and reusable on another member of the cluster.
+  The content can change between two pages. `next() == null` indicates the end.
+- `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` and `putAllAsync` return a `CompletableFuture`, without
+  holding a thread while they wait for the network. At most 1,024 operations are in progress per member or client. See
+  [the rules, cancellation and an example](../docs/reference/maps.md#asynchronous-operations).
+- `addEntryListener` listens to the map, a key or the entries of a `MapPredicate`, filtered by the members
+  that hold them. It is an optional operation. See
+  [the rules and the losses](../docs/reference/maps.md#one-key-or-a-predicate).
+  A [replicated map](../docs/reference/maps.md#listen-to-a-replicated-map) has the same methods. A queue and a set have
+  [`addItemListener`](../docs/reference/services.md#listen-to-a-queue-or-a-set).
+- `follow(predicate, follower)` gives the entries that match a `MapPredicate`, then each of their changes. It is an
+  optional operation. To read the result as a local map, use `QueryCache`. See
+  [the query cache](../docs/reference/maps.md#query-cache).
+- `evict(k)` and `evictAll()` remove entries from memory without touching the database placed behind the map.
+  `putTransient(k,v)` writes a value that this database does not see, `flush()` has the pending writes stored there and
+  `loadAll(keys, replace)` reads at most 64 keys from it again. These operations are optional. See
+  [their guarantees](../docs/reference/maps.md#act-on-the-memory-or-on-the-storage-alone).
+- `Consistency.ONE`, `QUORUM`, `ALL` and `AVAILABLE` concern the operations on a key
+  and the batches. `size`, `clear` and `page` keep their global scope. The server reserves `clear` for the operator.
+- `replicatedMap("rates", Codec.INTEGER, Codec.LONG)` returns a `LegioEntries`
+  on the copy of the member it contacts. It offers `name`, `get`, `put`, `remove`, `containsKey`,
+  `size`, `clear` and `addEntryListener`. Changes propagate asynchronously, including to the lite members.
 
-Sur un membre, `map(...)` renvoie une `MemberMap` : le même contrat, plus les clés et les écouteurs
-locaux. La page [Maps](../docs/reference/maps.fr.md#le-même-code-sur-un-membre-et-sur-un-client) donne les
-opérations disponibles par mode et la migration depuis `memberMap`.
+On a member, `map(...)` returns a `MemberMap`: the same contract, plus the local keys and
+listeners. The [Maps](../docs/reference/maps.md#the-same-code-on-a-member-and-on-a-client) page gives the
+operations available in each mode and the migration from `memberMap`.
 
-Pour utiliser les vues de `ConcurrentMap` ou exécuter des traitements embarqués,
-appelez `node.memberMap(nom)` sur un [`LegioNode`](../legio-core/README.md).
-Pour une map répliquée en entier sur chaque membre, utilisez `node.memberReplicatedMap(nom)`.
-Les types `Consistency`, `MapPage`, `LegioException` et `UnknownOutcomeException`
-s’importent depuis `io.fginc.legio.api`.
+To use the `ConcurrentMap` views or to run embedded processing,
+call `node.memberMap(name)` on a [`LegioNode`](../legio-core/README.md).
+For a map replicated in full on each member, use `node.memberReplicatedMap(name)`.
+Import the types `Consistency`, `MapPage`, `LegioException` and `UnknownOutcomeException`
+from `io.fginc.legio.api`.
 
-## Calcul et coordination
+## Compute and coordination
 
-Le même code s’exécute avec un `Legio` obtenu depuis un membre complet, un membre
-lite ou Nuntius. Le cluster traite les données. Le client reçoit les lignes projetées
-et le curseur de la page suivante.
+The same code runs with a `Legio` obtained from a full member, a lite
+member or Nuntius. The cluster processes the data. The client receives the projected rows
+and the cursor of the next page.
 
 ```java
 import io.fginc.legio.api.Compute;
@@ -152,7 +156,7 @@ class Villes {
             long jeton = session.tryLock("import", Duration.ofSeconds(2));
             if (jeton == 0) return;
             try {
-                // La ressource protégée doit refuser tout jeton inférieur au dernier accepté.
+                // The protected resource must refuse any token lower than the last one accepted.
                 System.out.println(jeton);
             } finally {
                 session.unlock("import");
@@ -162,51 +166,51 @@ class Villes {
 }
 ```
 
-- `Query` accepte `*` ou jusqu’à 32 comparaisons reliées par `and` et `or`.
-  La projection par défaut renvoie `__key` et `this`. Un agrégat utilise une projection
-  vide, une opération (`COUNT`, `MIN`, `MAX`, `SUM`, `AVG`), un champ sauf pour `COUNT`
-  et éventuellement un champ de regroupement. Tous les groupes arrivent en une seule réponse.
-  La valeur d’une cellule est une chaîne ou `null`, son type est indiqué séparément.
-- `executeOnKey`, `executeOnKeys` et `executeOnEntries` appliquent `SET`, `APPEND` ou
-  `REMOVE` aux entrées texte et renvoient les valeurs précédentes. L’atomicité est par clé.
-  Une opération sur toutes les entrées renvoie tous ses résultats en mémoire.
-- `execute`, `submit`, `schedule` et `service` prennent une référence `Task(application, className)`.
-  L’opérateur déploie au préalable une classe `Mandatum` de confiance avec un constructeur public
-  sans argument. `cancel` demande une interruption coopérative et conserve l’identifiant.
-  Les effets externes déjà produits peuvent subsister.
-- `schedule` prend une expression cron ou un `Schedule` : une fois après un délai, à fréquence fixe, ou avec un délai
-  après chaque fin. `runs(id)` relit les dix dernières exécutions. Voir les
-  [garanties et la comparaison des modes](../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
-- Sur `BatchOperations.on(legio)`, `count` et `startDataset` comptent les valeurs d’une map, avec `DISTINCT` pour dédupliquer.
-  Conserver l’identifiant de `startDataset` pour `outcome` et `cancelDataset`. Le membre de
-  soumission conserve l’aperçu pendant cinq minutes après la fin du calcul.
-- Sur `StreamingOperations.on(legio)`, `startStream` relie deux topics texte distincts et filtre par préfixe. Utiliser
-  `stream` et `cancelStream` avec l’identifiant retourné. Les fonctions Java libres et
-  les graphes de calcul personnalisés restent sur les membres.
+- `Query` accepts `*` or up to 32 comparisons joined by `and` and `or`.
+  The default projection returns `__key` and `this`. An aggregate uses an empty
+  projection, an operation (`COUNT`, `MIN`, `MAX`, `SUM`, `AVG`), a field except for `COUNT`
+  and optionally a grouping field. All the groups arrive in a single response.
+  The value of a cell is a string or `null`, and its type is given separately.
+- `executeOnKey`, `executeOnKeys` and `executeOnEntries` apply `SET`, `APPEND` or
+  `REMOVE` to text entries and return the previous values. Atomicity is per key.
+  An operation on all the entries returns all its results in memory.
+- `execute`, `submit`, `schedule` and `service` take a reference `Task(application, className)`.
+  The operator first deploys a trusted `Mandatum` class with a public constructor
+  without arguments. `cancel` requests a cooperative interruption and keeps the identifier.
+  External effects already produced can remain.
+- `schedule` takes a cron expression or a `Schedule`: once after a delay, at a fixed rate, or with a delay
+  after each end. `runs(id)` reads the last ten runs. See the
+  [guarantees and the comparison of the modes](../docs/reference/compute.md#delayed-and-periodic-tasks).
+- On `BatchOperations.on(legio)`, `count` and `startDataset` count the values of a map, with `DISTINCT` to deduplicate.
+  Keep the identifier of `startDataset` for `outcome` and `cancelDataset`. The submitting member
+  keeps the preview for five minutes after the end of the computation.
+- On `StreamingOperations.on(legio)`, `startStream` connects two distinct text topics and filters by prefix. Use
+  `stream` and `cancelStream` with the returned identifier. Free-form Java functions and
+  custom computation graphs stay on the members.
 
-### Référence atomique
+### Atomic reference
 
-`legio.atomicReference(nom, codec)` renvoie une `LegioReference<T>`, une valeur unique tenue par les membres CP,
-avec `get`, `set`, `getAndSet` et `compareAndSet`. Elle vaut `null` avant la première écriture. La comparaison
-porte sur le texte encodé, donc le codec doit être déterministe et commun à tous. La valeur encodée tient en
-64 Kio (`LegioReference.MAX_BYTES`). C’est une
-[opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
-dans la [référence](../docs/reference/cluster.fr.md#références-atomiques).
+`legio.atomicReference(name, codec)` returns a `LegioReference<T>`, a single value held by the CP members,
+with `get`, `set`, `getAndSet` and `compareAndSet`. It is `null` before the first write. The comparison
+applies to the encoded text, so the codec must be deterministic and shared by everyone. The encoded value fits in
+64 KiB (`LegioReference.MAX_BYTES`). It is an
+[optional operation](../docs/reference/maps.md#capabilities-of-a-server). The guarantees in case of failure are
+in the [reference](../docs/reference/cluster.md#atomic-references).
 
-### Compte à rebours
+### Countdown latch
 
-`legio.countDownLatch(nom)` renvoie un `LegioCountDownLatch`, un nombre tenu par les membres CP, avec `trySetCount`,
-`countDown`, `getCount` et `await`. Il vaut zéro tant que `trySetCount` ne l’a pas fixé. À zéro, il libère tous ceux qui
-attendent, puis peut resservir pour un autre tour. L’attente va de 0 à 300 secondes. C’est une
-[opération facultative](../docs/reference/maps.fr.md#capacités-dun-serveur). Les garanties en cas d’échec sont
-dans la [référence](../docs/reference/cluster.fr.md#comptes-à-rebours).
+`legio.countDownLatch(name)` returns a `LegioCountDownLatch`, a number held by the CP members, with `trySetCount`,
+`countDown`, `getCount` and `await`. It is zero as long as `trySetCount` has not set it. At zero, it releases everyone who
+waits, then can be used again for another round. The wait goes from 0 to 300 seconds. It is an
+[optional operation](../docs/reference/maps.md#capabilities-of-a-server). The guarantees in case of failure are
+in the [reference](../docs/reference/cluster.md#count-down-latches).
 
-### Calcul détaché
+### Detached computation
 
-Déployer la classe sur le cluster et configurer des identifiants de membres stables.
-Le membre qui accepte la demande peut relire et contrôler le calcul. Un membre de
-données doit disposer d’une sauvegarde et d’un autre membre de données. Le reçu
-confirme la prise en charge par le cluster. Le client peut alors se fermer.
+Deploy the class on the cluster and configure stable member identifiers.
+The member that accepts the request can read and control the computation. A data
+member must have a backup copy and another data member. The receipt
+confirms that the cluster has taken charge of the computation. The client can then close.
 
 ```java
 var calcul = client.compute();
@@ -215,62 +219,62 @@ var recu = calcul.submitDetached("cloture-42", new Compute.Task("finance-v1", "f
 System.out.println(recu.id() + " " + recu.acceptedAt());
 ```
 
-Depuis le membre `matin` ou une connexion Nuntius vers ce membre, consulter
-`compute().job("cloture-42")`. Après `SUCCEEDED`, `compute().result("cloture-42")`
-renvoie un `JobResult`. Lire `value()` pour un scalaire converti en texte, éventuellement
-nul. Pour un résultat volumineux, `outputMap()` et `entries()` décrivent une map
-vérifiée dont les lignes restent sur le cluster. Le lecteur a besoin des droits
-sur cette map pour y accéder. L’API distante accepte une référence à une tâche
-déployée. Un plan Java libre se construit sur un membre.
+From the member `matin` or a Nuntius connection to this member, call
+`compute().job("cloture-42")`. After `SUCCEEDED`, `compute().result("cloture-42")`
+returns a `JobResult`. Read `value()` for a scalar converted to text, which can be
+null. For a large result, `outputMap()` and `entries()` describe a verified
+map whose rows stay on the cluster. The reader needs rights
+on this map to access it. The remote API accepts a reference to a deployed
+task. You build a free-form Java plan on a member.
 
-- Les droits portent sur les identifiants des membres. Le premier groupe peut suivre
-  et lire le résultat, le second peut aussi annuler et supprimer. Le client HTTP doit
-  en outre disposer du jeton opérateur pour soumettre, récupérer, annuler ou retirer.
-- Donner un identifiant propre à chaque soumission. Pendant une coupure réseau, un identifiant réutilisé peut
-  [remplacer un autre job](../docs/guides/compute.fr.md#pendant-une-coupure-réseau).
-- En cas de perte du reçu ou de `UnknownOutcomeException`, renvoyer **le même identifiant,
-  la même tâche, les mêmes droits et la même durée**. Un rejeu renvoie le reçu d’origine
-  avec `created() == false`. Un autre contenu pour cet identifiant est refusé. La
-  déduplication concerne la soumission. Une étape peut être rejouée après une panne
-  du membre qui l’exécute. Prévoir des effets externes idempotents.
-- Le résultat est conservé pendant 24 h par défaut après le succès. La durée doit
-  être un nombre entier de millisecondes compris entre 1 ms et 30 jours. L’état
-  `EXPIRED` conserve l’identifiant. Une relecture du résultat via HTTP renvoie 410
-  même si le dernier état consulté était `SUCCEEDED`.
-- Pendant une coupure réseau, le côté sans majorité répond `SUSPENDED` avec la raison dans `error`. Il refuse
-  `submitDetached`, `cancel` et `removeJob` (503 via HTTP). Le calcul [reprend au retour](../docs/guides/compute.fr.md#pendant-une-coupure-réseau).
-- `cancel(id)` garde l’état `CANCELLED` si l’annulation l’emporte.
-  `removeJob(id)` libère explicitement l’identifiant et permet une nouvelle exécution.
-  Utiliser aussi `removeJob` pour retirer un service ou une tâche périodique.
+- The rights apply to the identifiers of the members. The first group can follow
+  and read the result, the second can also cancel and remove. The HTTP client must
+  in addition have the operator token to submit, fetch, cancel or remove.
+- Give each submission its own identifier. During a network partition, a reused identifier can
+  [replace another job](../docs/guides/compute.md#during-a-network-partition).
+- If the receipt is lost or after an `UnknownOutcomeException`, send again **the same identifier,
+  the same task, the same rights and the same duration**. A replay returns the original receipt
+  with `created() == false`. Other content for this identifier is refused. The
+  deduplication concerns the submission. A step can be replayed after a failure
+  of the member that runs it. Plan for idempotent external effects.
+- The result is kept for 24 h by default after the success. The duration must
+  be a whole number of milliseconds between 1 ms and 30 days. The
+  `EXPIRED` state keeps the identifier. Reading the result again over HTTP returns 410
+  even if the last state you saw was `SUCCEEDED`.
+- During a network partition, the side without a majority answers `SUSPENDED` with the reason in `error`. It refuses
+  `submitDetached`, `cancel` and `removeJob` (503 over HTTP). The computation [resumes when the network is back](../docs/guides/compute.md#during-a-network-partition).
+- `cancel(id)` keeps the `CANCELLED` state if the cancellation wins.
+  `removeJob(id)` explicitly frees the identifier and allows a new run.
+  Also use `removeJob` to remove a service or a periodic task.
 
-### Sessions CP
+### CP sessions
 
-Activer au moins trois membres CP. Une session représente un propriétaire logique, même
-entre plusieurs threads. Ouvrir une session par concurrent. Les verrous sont réentrants.
-Une opération renouvelle le bail de 1 à 300 secondes. Appeler `renew()` pendant une période
-inactive et choisir une attente strictement inférieure au bail. La fermeture ou la perte de
-session libère les verrous et les permis dès que le groupe Raft le permet. Après
-`Coordination.Lost`, abandonner les jetons détenus et ouvrir une autre session.
-Un délai réseau dépassé laisse l’issue d’une écriture incertaine. Éviter les répétitions automatiques.
+Enable at least three CP members. A session represents one logical owner, even
+across several threads. Open one session per competitor. Locks are reentrant.
+An operation renews the lease, which goes from 1 to 300 seconds. Call `renew()` during an
+inactive period and choose a wait strictly shorter than the lease. Closing or losing the
+session releases the locks and permits as soon as the Raft group allows it. After
+`Coordination.Lost`, abandon the tokens you hold and open another session.
+A network timeout leaves the outcome of a write uncertain. Avoid automatic retries.
 
-`initSemaphore` fixe les permis d’un sémaphore une fois. `increasePermits` et `reducePermits` les changent ensuite,
-`drainPermits` prend tous ceux qui sont libres. Ce sont des
-[opérations facultatives](../docs/reference/services.fr.md#capacités-et-erreurs). La
-[référence](../docs/reference/cluster.fr.md#permis-des-sémaphores) donne leurs bornes et leurs effets.
+`initSemaphore` sets the permits of a semaphore once. `increasePermits` and `reducePermits` change them afterwards,
+and `drainPermits` takes all those that are free. These are
+[optional operations](../docs/reference/services.md#capabilities-and-errors). The
+[reference](../docs/reference/cluster.md#semaphore-permits) gives their bounds and their effects.
 
 ```java
 session.initSemaphore("connexions", 10);
 if (session.tryAcquire("connexions", Duration.ofSeconds(2))) {
     try { interroger(); } finally { session.release("connexions"); }
 }
-session.reducePermits("connexions", 6); // au plus 4 à la fois
+session.reducePermits("connexions", 6); // at most 4 at a time
 ```
 
-`transact` vérifie ensemble les anciennes valeurs de 1 à 64 clés distinctes de maps CP
-avant de les modifier. Dans `Coordination.Update`, `null` en valeur attendue signifie
-une clé absente et `null` en nouvelle valeur demande une suppression.
-`session.map(nom, codecClé, codecValeur)` donne une vue typée d’une map CP. Sa méthode `update`
-prépare une étape de `transact` :
+`transact` checks together the old values of 1 to 64 distinct keys of CP maps
+before it changes them. In `Coordination.Update`, `null` as the expected value means
+an absent key and `null` as the new value requests a removal.
+`session.map(name, keyCodec, valueCodec)` gives a typed view of a CP map. Its `update` method
+prepares a step of `transact`:
 
 ```java
 static boolean virer(Coordination session, int de, int vers, long montant) throws Exception {
@@ -284,55 +288,55 @@ static boolean virer(Coordination session, int de, int vers, long montant) throw
 }
 ```
 
-`putIfAbsent` écrit une clé absente en une étape atomique : `null` signifie que cet appel l’a créée, sinon la réponse
-est la valeur présente. `set` et `delete` écrivent sans lire ni renvoyer l’ancienne valeur. Ce sont des
-[opérations facultatives](../docs/reference/services.fr.md#capacités-et-erreurs), aussi présentes sur la session
-(`mapPutIfAbsent`, `mapSet`, `mapDelete`). La [référence](../docs/reference/cluster.fr.md#maps-cp-et-transactions) décrit
-les réponses perdues.
+`putIfAbsent` writes an absent key in one atomic step: `null` means that this call created it, otherwise the response
+is the value present. `set` and `delete` write without reading or returning the old value. These are
+[optional operations](../docs/reference/services.md#capabilities-and-errors), also available on the session
+(`mapPutIfAbsent`, `mapSet`, `mapDelete`). The [reference](../docs/reference/cluster.md#cp-maps-and-transactions) describes
+lost responses.
 
 ```java
 var reglages = session.map("reglages", Codec.TEXT, Codec.INTEGER);
 Integer present = reglages.putIfAbsent("jour-de-cloture", 5);
-int jour = present == null ? 5 : present; // le même pour tous
+int jour = present == null ? 5 : present; // the same for everyone
 ```
 
 ## Services
 
-Une application qui reçoit un `Legio` peut utiliser les mêmes opérations sur un membre complet,
-un membre lite ou [Nuntius](../legio-nuntius/README.md#structures-distribuées).
-Les structures portables contiennent des chaînes UTF-8. Avec un [codec](#maps-typées) en dernier argument,
-`queue`, `crdtSet` et `topic` rendent une `LegioQueue`, un `LegioSet` ou un `LegioTopic` du type voulu.
-Les compteurs et ensembles CRDT lisent la copie locale du membre contacté, avec propagation asynchrone.
+An application that receives a `Legio` can use the same operations on a full member,
+a lite member or [Nuntius](../legio-nuntius/README.md#distributed-structures).
+The portable structures contain UTF-8 strings. With a [codec](#typed-maps) as the last argument,
+`queue`, `crdtSet` and `topic` return a `LegioQueue`, a `LegioSet` or a `LegioTopic` of the type you want.
+The counters and CRDT sets read the local copy of the member they contact, with asynchronous propagation.
 
-| Vue | Opérations |
+| View | Operations |
 | --- | --- |
-| `counter(nom)` | `get`, `addAndGet`, `getAndAdd` et leurs variantes, `session` ([lire ses propres écritures](../docs/reference/services.fr.md#compteurs-et-sessions)) |
-| `crdtSet(nom)` | `add`, `remove`, `contains`, `size`, `values` triées |
-| `multiMap(nom)` | `add`, `values`, `count`, `remove`, `removeAll`, avec des codecs facultatifs. Voir [MultiMap](../docs/reference/multimap.fr.md) |
-| `queue(nom, capacité)` | `size`, `peek`, `offer` et `poll` immédiats ou avec une `Duration` |
-| `topic(nom, capacité)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` et `addMessageListener` avec curseur facultatif |
-| `ringBuffer(nom, capacité)` | `add`, `read` et `readOne` immédiats ou avec une `Duration`, `bounds`. Voir [RingBuffer](../docs/reference/ring-buffer.fr.md) |
-| `list(nom)` | `add` à la fin ou à un indice, `get`, `set`, `remove`, `size`, `page`, avec un codec facultatif. Voir [List](../docs/reference/list.fr.md) |
-| `objects()` | `list`, `statistics` et `destroy` pour les objets de tout type. Voir [Objets distribués](../docs/reference/objects.fr.md) |
-| `watch(map, clé)` | Flux de changements, toutes les clés si la clé vaut `null` |
-| `FileAccess.on(legio).files(arbre)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
+| `counter(name)` | `get`, `addAndGet`, `getAndAdd` and their variants, `session` ([read your own writes](../docs/reference/services.md#counters-and-sessions)) |
+| `crdtSet(name)` | `add`, `remove`, `contains`, `size`, sorted `values` |
+| `multiMap(name)` | `add`, `values`, `count`, `remove`, `removeAll`, with optional codecs. See [MultiMap](../docs/reference/multimap.md) |
+| `queue(name, capacity)` | `size`, `peek`, `offer` and `poll`, immediate or with a `Duration` |
+| `topic(name, capacity)` | `publish`, `publishAll`, `publishAsync`, `publishAllAsync`, `subscribe` and `addMessageListener` with an optional cursor |
+| `ringBuffer(name, capacity)` | `add`, `read` and `readOne`, immediate or with a `Duration`, `bounds`. See [RingBuffer](../docs/reference/ring-buffer.md) |
+| `list(name)` | `add` at the end or at an index, `get`, `set`, `remove`, `size`, `page`, with an optional codec. See [List](../docs/reference/list.md) |
+| `objects()` | `list`, `statistics` and `destroy` for the objects of any type. See [Distributed objects](../docs/reference/objects.md) |
+| `watch(map, key)` | Stream of changes, all the keys if the key is `null` |
+| `FileAccess.on(legio).files(tree)` | `list`, `directory`, `stat`, `preview`, `createDirectories`, `move`, `delete`, `upload`, `download` |
 | `observe()` | `info`, `clusterInfo`, `jvmInfo`, `persistence`, `maintenanceStatus`, `mapNames`, `maps`, `page`, `stats`, `route`, `indexes` |
-| `admin()` | Déploiement d’un JAR de confiance, état, attributs, index, chargement, sauvegarde, restauration, acceptation des pertes et maintenance |
+| `admin()` | Deployment of a trusted JAR, state, attributes, indexes, loading, cluster backup, restore, acceptance of losses and maintenance |
 
-`nextId()` crée un identifiant. `FileAccess.on(legio).fileTrees()` liste les arbres. Les chemins locaux de transfert
-sont ouverts par le processus appelant. Fermez chaque flux avec un bloc try-with-resources.
-Pour l’accès embarqué aux structures Java génériques, utilisez `memberSet`,
-`memberQueue` et `memberTopic` sur `LegioNode`. La page
-[Collections et services](../docs/reference/services.fr.md) donne les opérations disponibles par mode, les attentes,
-les erreurs et le comportement après une déconnexion.
+`nextId()` creates an identifier. `FileAccess.on(legio).fileTrees()` lists the trees. The local transfer paths
+are opened by the calling process. Close each stream with a try-with-resources block.
+For embedded access to the generic Java structures, use `memberSet`,
+`memberQueue` and `memberTopic` on `LegioNode`. The page
+[Collections and services](../docs/reference/services.md) gives the operations available in each mode, the waits,
+the errors and the behavior after a disconnection.
 
-### Inspection des maps
+### Map inspection
 
-`map(nom).page(curseur, limite)` renvoie les entrées décodées par les codecs de l’application.
-Pour une console, `observe().page(...)` filtre les descriptions des clés avant le décalage
-et renvoie jusqu’à 500 lignes. La pagination par décalage relit les lignes sautées.
-Sur une map partitionnée, le tri porte sur la page lue. Un total `matched()` à `null`
-signale un filtrage interrompu avant la fin. Le mode `KEYS` omet les valeurs.
+`map(name).page(cursor, limit)` returns the entries decoded by the codecs of the application.
+For a console, `observe().page(...)` filters the descriptions of the keys before the offset
+and returns up to 500 rows. Pagination by offset reads the skipped rows again.
+On a partitioned map, the sort applies to the page read. A `matched()` total of `null`
+means that the filtering was interrupted before the end. The `KEYS` mode leaves out the values.
 
 ```java
 static void villes(Legio client) throws Exception {
@@ -346,25 +350,25 @@ static void villes(Legio client) throws Exception {
 }
 ```
 
-Le serveur applique les droits de lecture avant de collecter les compteurs.
-`mapNames()` suffit pour compléter un nom sans lire les statistiques.
+The server applies the read rights before it collects the counters.
+`mapNames()` is enough to complete a name without reading the statistics.
 
-### Observation et maintenance
+### Observation and maintenance
 
 ```java
 static void examiner(Legio client) throws Exception {
     var observation = client.observe();
     var instantane = observation.clusterInfo();
-    if (!instantane.complete()) System.err.println("Vue partielle");
+    if (!instantane.complete()) System.err.println("Partial view");
     var cible = instantane.local();
     System.out.println(observation.jvmInfo(cible).javaVersion());
     System.out.println(client.admin().previewMaintenance(cible).reason());
 }
 ```
 
-`info()` fournit la vue locale. `clusterInfo()` interroge les membres, les mesures de stockage
-indisponibles valent `null`. La cible associe UUID et génération du processus. Pour la maintenance,
-connectez-vous directement au membre concerné avec une identité autorisée. Un redémarrage invalide
-la cible. La prévisualisation ne réserve aucune ressource. L’arrêt exige une maintenance validée.
-Le serveur applique les droits à chaque requête. La restauration par nom exige par défaut des
-maps persistantes. Seul le mode explicite `ALLOW_VOLATILE_MAPS` autorise une restauration en mémoire.
+`info()` provides the local view. `clusterInfo()` queries the members, and storage
+measurements that are unavailable are `null`. The target combines the UUID and the generation of the process. For maintenance,
+connect directly to the member concerned with an authorized identity. A restart invalidates
+the target. The preview reserves no resource. The shutdown requires a validated maintenance.
+The server applies the rights to each request. A restore by name requires
+persistent maps by default. Only the explicit `ALLOW_VOLATILE_MAPS` mode allows a restore in memory.

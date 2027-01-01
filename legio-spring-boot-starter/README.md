@@ -1,15 +1,19 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-spring-boot-starter
 
-Une application Spring Boot peut injecter un nœud `LegioNode` dès le démarrage du contexte.
-Le starter démarre par défaut un seul nœud local, sans découverte automatique d’autres nœuds.
-À la fermeture du contexte, Spring appelle `LegioNode.close()` pour transférer les partitions
-aux autres membres, quitter le cluster et libérer le port et le répertoire du membre.
+[Français](README.fr.md)
 
-## Installation et injection
+A Spring Boot application can inject a `LegioNode` as soon as the context starts.
+By default, the starter starts a single local node, without automatic discovery of other nodes.
+When the context closes, Spring calls `LegioNode.close()` to transfer the partitions
+to the other members, leave the cluster and free the port and the directory of the member.
 
-Avec Java 25 et Spring Boot 4.2.1, ajoutez la dépendance dans `build.gradle.kts`.
+## Installation and injection
 
-Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
+With Java 25 and Spring Boot 4.2.1, add the dependency in `build.gradle.kts`.
+
+Use the [version of the cluster](../docs/REFERENCE.md#gradle-dependency-and-publishing).
 
 ```kotlin
 dependencies {
@@ -17,15 +21,15 @@ dependencies {
 }
 ```
 
-Le starter apporte `io.fginc.legio:legio` et `spring-boot-starter`. Seul ce module optionnel
-dépend de Spring. Son nom JPMS est `io.fginc.legio.spring.boot`. Pour exécuter l’application
-sur le chemin des modules, ajoutez `requires io.fginc.legio.spring.boot;` dans `module-info.java`
-et lancez la JVM avec `--add-modules ALL-MODULE-PATH` pour charger les dépendances
-des modules automatiques de Spring, dont Commons Logging. Le lancement habituel de
-Spring Boot sur le chemin des classes ne demande aucune option supplémentaire.
+The starter brings `io.fginc.legio:legio` and `spring-boot-starter`. Only this optional module
+depends on Spring. Its JPMS name is `io.fginc.legio.spring.boot`. To run the application
+on the module path, add `requires io.fginc.legio.spring.boot;` in `module-info.java`
+and start the JVM with `--add-modules ALL-MODULE-PATH` to load the dependencies
+of Spring's automatic modules, including Commons Logging. The usual start of
+Spring Boot on the class path requires no additional option.
 
-Dans une application annotée `@SpringBootApplication`, injectez le nœud par constructeur.
-Les services du contexte partagent la même instance. Laissez Spring la fermer.
+In an application annotated with `@SpringBootApplication`, inject the node through the constructor.
+The services of the context share the same instance. Let Spring close it.
 
 ```java
 import io.fginc.legio.LegioNode;
@@ -50,9 +54,9 @@ class Orders {
 }
 ```
 
-## Propriétés
+## Properties
 
-Exemple de configuration pour un premier membre local dans `application.yaml`.
+Example configuration for a first local member in `application.yaml`.
 
 ```yaml
 legio:
@@ -62,37 +66,37 @@ legio:
   data-dir: ./data/member-1
 ```
 
-Pour démarrer un deuxième membre sur la même machine, conservez le nom du cluster,
-choisissez le port `5802` et le répertoire `./data/member-2`, puis ajoutez
+To start a second member on the same machine, keep the name of the cluster,
+choose the port `5802` and the directory `./data/member-2`, then add
 `legio.seeds=127.0.0.1:5801`.
 
-| Propriété | Défaut | Effet |
+| Property | Default | Effect |
 | --- | --- | --- |
-| `legio.enabled` | `true` | Active la création automatique du nœud. |
-| `legio.cluster-name` | `legio` | Nom commun aux membres du cluster. |
-| `legio.bind-address` | `127.0.0.1` | Adresse d’écoute TCP. |
-| `legio.port` | `5701` | Premier port TCP essayé. |
-| `legio.port-auto-increment` | `true` | Essaie les ports suivants si le premier est occupé. |
-| `legio.seeds` | Liste vide | Membres à contacter, liste YAML ou adresses `hôte:port` séparées par des virgules. |
-| `legio.multicast` | `false` | Active la découverte par multidiffusion. |
-| `legio.backup-count` | `1` | Copies supplémentaires par partition. |
-| `legio.data-dir` | `~/.legio/<cluster>/node-<n>` | Répertoire réservé au membre pour retrouver son identité au redémarrage. |
-| `legio.cluster-secret` | Aucun | Secret partagé pour authentifier les membres, au moins 16 caractères. |
-| `legio.java-serialization-allow` | Liste vide | Classes ou motifs (`com.acme.*`) que la désérialisation Java accepte en plus du JDK et de Legio, par exemple des valeurs `Serializable` mises en cache. |
+| `legio.enabled` | `true` | Enables the automatic creation of the node. |
+| `legio.cluster-name` | `legio` | Name shared by the members of the cluster. |
+| `legio.bind-address` | `127.0.0.1` | TCP listening address. |
+| `legio.port` | `5701` | First TCP port tried. |
+| `legio.port-auto-increment` | `true` | Tries the following ports if the first one is taken. |
+| `legio.seeds` | Empty list | Members to contact, a YAML list or `host:port` addresses separated by commas. |
+| `legio.multicast` | `false` | Enables multicast discovery. |
+| `legio.backup-count` | `1` | Additional copies per partition. |
+| `legio.data-dir` | `~/.legio/<cluster>/node-<n>` | Directory reserved for the member, to find its identity again at restart. |
+| `legio.cluster-secret` | None | Shared secret to authenticate the members, at least 16 characters. |
+| `legio.java-serialization-allow` | Empty list | Classes or patterns (`com.acme.*`) that Java deserialization accepts in addition to the JDK and Legio, for example cached `Serializable` values. |
 
-Spring Boot lie ces propriétés au démarrage. Le starter ne lit pas directement
-l’ensemble des variables `LEGIO_*` du cœur. Pour fournir un secret, utilisez par exemple
-`legio.cluster-secret=${CLUSTER_SECRET}` dans `application.properties`. Le secret seul
-ne chiffre pas les échanges. Pour configurer TLS, fournissez votre propre nœud.
+Spring Boot binds these properties at startup. The starter does not read directly
+all the `LEGIO_*` variables of the core. To provide a secret, use for example
+`legio.cluster-secret=${CLUSTER_SECRET}` in `application.properties`. The secret alone
+does not encrypt the exchanges. To configure TLS, provide your own node.
 
-## Cache Spring
+## Spring cache
 
-Avec `@EnableCaching`, le starter déclare un `CacheManager` adossé à Legio. Les annotations
-`@Cacheable`, `@CachePut`, `@CacheEvict` et `@Caching` fonctionnent comme avec Caffeine ou
-Hazelcast. Chaque cache est une map Legio nommée `cache.<nom>`. Toutes les instances de
-l’application qui rejoignent le même cluster partagent donc ses entrées, conservées avec leurs
-copies sur les membres. Un cache proche optionnel sert les lectures répétées depuis la mémoire
-de la JVM.
+With `@EnableCaching`, the starter declares a `CacheManager` backed by Legio. The annotations
+`@Cacheable`, `@CachePut`, `@CacheEvict` and `@Caching` work as with Caffeine or
+Hazelcast. Each cache is a Legio map named `cache.<name>`. All the instances of
+the application that join the same cluster therefore share its entries, kept with their
+copies on the members. An optional near cache serves repeated reads from the memory
+of the JVM.
 
 ```java
 import org.springframework.cache.annotation.CacheEvict;
@@ -108,12 +112,12 @@ class ShopApplication {}
 class Catalog {
     @Cacheable("products")
     Product product(long id) {
-        return database.load(id); // une seule fois pour toutes les instances
+        return database.load(id); // only once for all the instances
     }
 
     @Cacheable(cacheNames = "reports", sync = true)
     Report report(LocalDate day) {
-        return database.dailyReport(day); // un seul calcul même sous concurrence
+        return database.dailyReport(day); // a single computation even under concurrency
     }
 
     @CacheEvict(cacheNames = "products", key = "#id")
@@ -137,61 +141,61 @@ legio:
         time-to-live: 1h
 ```
 
-| Propriété | Défaut | Effet |
+| Property | Default | Effect |
 | --- | --- | --- |
-| `legio.cache.enabled` | `true` | Déclare le `CacheManager` quand l’application active le cache. |
-| `legio.cache.map-prefix` | `cache.` | Préfixe du nom de la map de chaque cache. |
-| `legio.cache.allow-null-values` | `true` | Met en cache un résultat `null`. Sinon, le stocker est refusé. |
-| `legio.cache.dynamic` | `true` | Crée un cache à sa première utilisation. Avec `false`, seuls les `cache-names` existent. |
-| `legio.cache.cache-names` | Liste vide | Caches créés au démarrage. |
-| `legio.cache.sync-timeout` | `2m` | Attente maximale d’un calcul `sync = true` mené par un membre toujours présent. Au-delà, un autre membre calcule. |
-| `legio.cache.defaults.time-to-live` | Aucune | Durée de vie de chaque entrée après son écriture. |
-| `legio.cache.defaults.max-size` | Aucune | Entrées gardées par membre avant l’éviction des moins récemment lues. |
-| `legio.cache.defaults.near-cache.enabled` | `false` | Garde dans la JVM les entrées lues. |
-| `legio.cache.defaults.near-cache.max-size` | `10000` | Entrées gardées dans la JVM. |
-| `legio.cache.defaults.near-cache.time-to-live` | `5m` | Durée maximale d’une entrée dans la JVM. |
-| `legio.cache.caches.<nom>.*` | Valeurs par défaut | Mêmes réglages pour un cache, prioritaires sur `defaults`. |
+| `legio.cache.enabled` | `true` | Declares the `CacheManager` when the application enables caching. |
+| `legio.cache.map-prefix` | `cache.` | Prefix of the map name of each cache. |
+| `legio.cache.allow-null-values` | `true` | Caches a `null` result. Otherwise, storing it is refused. |
+| `legio.cache.dynamic` | `true` | Creates a cache at its first use. With `false`, only the `cache-names` exist. |
+| `legio.cache.cache-names` | Empty list | Caches created at startup. |
+| `legio.cache.sync-timeout` | `2m` | Maximum wait for a `sync = true` computation run by a member that is still present. Beyond it, another member computes. |
+| `legio.cache.defaults.time-to-live` | None | Lifetime of each entry after it is written. |
+| `legio.cache.defaults.max-size` | None | Entries kept per member before the least recently read ones are evicted. |
+| `legio.cache.defaults.near-cache.enabled` | `false` | Keeps the entries read in the JVM. |
+| `legio.cache.defaults.near-cache.max-size` | `10000` | Entries kept in the JVM. |
+| `legio.cache.defaults.near-cache.time-to-live` | `5m` | Maximum time an entry stays in the JVM. |
+| `legio.cache.caches.<name>.*` | Default values | Same settings for one cache, with priority over `defaults`. |
 
-Le cache se désactive avec `legio.cache.enabled=false`. Un `CacheManager` déclaré par
-l’application remplace celui du starter. Sans `@EnableCaching`, le starter n’en déclare aucun.
+To turn the cache off, use `legio.cache.enabled=false`. A `CacheManager` declared by
+the application replaces that of the starter. Without `@EnableCaching`, the starter declares none.
 
-**Sémantique.** `put` écrit avec `set` et la durée de vie du cache. `get(clé, Callable)` et
-`@Cacheable(sync = true)` calculent une valeur absente une seule fois pour tout le cluster. Dans la
-JVM, les appels simultanés d’une même clé attendent le premier. Entre instances, l’appel qui
-enregistre sa réservation de la clé (`putIfAbsent` dans une map compagnon) calcule, les autres
-attendent l’écriture de la valeur. `retrieve` répond de façon asynchrone sur un fil virtuel.
-Les clés composées `SimpleKey` sont prises en charge. Les valeurs passent par le sérialiseur de
-Legio. Les records, les énumérations et les types du JDK n’ont besoin d’aucun réglage. Les autres
-objets `Serializable` demandent `legio.java-serialization-allow`.
+**Semantics.** `put` writes with `set` and the lifetime of the cache. `get(key, Callable)` and
+`@Cacheable(sync = true)` compute an absent value only once for the whole cluster. In the
+JVM, simultaneous calls for the same key wait for the first one. Between instances, the call that
+records its reservation of the key (`putIfAbsent` in a companion map) computes, and the others
+wait for the value to be written. `retrieve` answers asynchronously on a virtual thread.
+Composite `SimpleKey` keys are supported. The values go through the serializer of
+Legio. Records, enums and the types of the JDK need no setting. The other
+`Serializable` objects require `legio.java-serialization-allow`.
 
-**Pannes.** Une lecture et `put` se relancent seuls après une réponse perdue. Quand le résultat
-d’un `putIfAbsent` reste incertain, le cache relit l’entrée avant de réessayer. Un `evict` dont le
-résultat est incertain est relancé. Au pire, il retire une valeur écrite entre-temps. Si le membre
-qui calcule une valeur `sync` quitte le cluster, par un arrêt ou une panne, sa réservation est
-retirée dès que son départ est connu. Un autre membre calcule alors la valeur. Une réservation
-expire aussi après `sync-timeout`, ce qui borne l’attente derrière un membre bloqué. Un calcul plus
-long peut donc être lancé deux fois. Si le calcul lève une exception, les appels de la même JVM la
-reçoivent. Les autres instances relancent le calcul.
+**Failures.** A read and a `put` are retried by themselves after a lost response. When the outcome
+of a `putIfAbsent` stays uncertain, the cache reads the entry again before it retries. An `evict` whose
+outcome is uncertain is run again. At worst, it removes a value written in the meantime. If the member
+that computes a `sync` value leaves the cluster, through a shutdown or a failure, its reservation is
+removed as soon as its departure is known. Another member then computes the value. A reservation
+also expires after `sync-timeout`, which bounds the wait behind a blocked member. A longer
+computation can therefore be started twice. If the computation throws an exception, the calls of the same JVM
+receive it. The other instances start the computation again.
 
-**Métriques.** Avec `spring-boot-cache` et Micrometer, chaque cache publie `cache.gets` (`hit`,
-`miss`) et `cache.puts`, comptés par la JVM. Il publie aussi `cache.size` et `cache.evictions` des
-entrées détenues par le membre, ainsi que `cache.removals` par `evict` et `cache.loads` des valeurs
-calculées dans la JVM. Les caches créés à la demande sont aussi enregistrés.
+**Metrics.** With `spring-boot-cache` and Micrometer, each cache publishes `cache.gets` (`hit`,
+`miss`) and `cache.puts`, counted by the JVM. It also publishes `cache.size` and `cache.evictions` for the
+entries held by the member, as well as `cache.removals` by `evict` and `cache.loads` for the values
+computed in the JVM. Caches created on demand are registered too.
 
-**Nœud fourni par l’application.** La durée de vie accompagne chaque écriture. Elle s’applique
-donc sur tous les nœuds. La taille maximale et le cache proche sont des réglages de map, à donner
-au démarrage du nœud : `cacheProperties.mapConfigs().forEach(builder::map)`. Le starter le fait
-pour le nœud qu’il démarre.
+**Node provided by the application.** The lifetime goes with each write, so it applies
+on all the nodes. The maximum size and the near cache are map settings, to give
+when the node starts: `cacheProperties.mapConfigs().forEach(builder::map)`. The starter does this
+for the node that it starts.
 
-La démo `./gradlew demo -Pdemo=spring-cache` montre deux instances qui partagent leur cache,
-dix appels simultanés pour un seul calcul, l’expiration, une éviction, le cache proche et la
-perte d’un membre sans recalcul.
+The demo `./gradlew demo -Pdemo=spring-cache` shows two instances that share their cache,
+ten simultaneous calls for a single computation, expiration, an eviction, the near cache and the
+loss of a member without a new computation.
 
-## Fournir son propre nœud
+## Provide your own node
 
-Dès que l’application déclare un bean de type `LegioNode`, le starter lui laisse la main,
-y compris pour la configuration et le cycle de vie. Cet exemple utilise la configuration
-du cœur par variables d’environnement.
+As soon as the application declares a bean of type `LegioNode`, the starter leaves everything to it,
+including the configuration and the life cycle. This example uses the configuration
+of the core through environment variables.
 
 ```java
 import io.fginc.legio.LegioNode;
@@ -208,20 +212,20 @@ class GridConfiguration {
 }
 ```
 
-Si le nœud appartient à un autre composant qui en assure déjà l’arrêt, utilisez
-`@Bean(destroyMethod = "")` pour que Spring le laisse ouvert.
+If the node belongs to another component that already stops it, use
+`@Bean(destroyMethod = "")` so that Spring leaves it open.
 
-## Vérification locale
+## Local check
 
 ```sh
 ./gradlew :legio-spring-boot-starter:check :legio-spring-boot-starter:javadoc
 ./gradlew :legio-core:dependencies --configuration runtimeClasspath
 ```
 
-Les tests chargent le starter par le mécanisme de découverte Spring Boot. Ils vérifient
-l’injection, le remplacement du nœud, la désactivation, le rejet d’un port invalide,
-la connexion à un membre existant et la réouverture sur le même port avec la même identité.
-Pour le cache, ils vérifient deux contextes Spring qui partagent leurs entrées, un seul calcul
-pour dix appels `sync` simultanés sur deux nœuds, la reprise du calcul après la panne du membre
-qui calculait, la durée de vie, `null`, `SimpleKey`, `clear`, le cache proche et les métriques.
-Le graphe des dépendances d’exécution du cœur reste vide.
+The tests load the starter through the discovery mechanism of Spring Boot. They check
+the injection, the replacement of the node, the deactivation, the rejection of an invalid port,
+the connection to an existing member and the reopening on the same port with the same identity.
+For the cache, they check two Spring contexts that share their entries, a single computation
+for ten simultaneous `sync` calls on two nodes, the takeover of the computation after the failure of the member
+that was computing, the lifetime, `null`, `SimpleKey`, `clear`, the near cache and the metrics.
+The runtime dependency graph of the core stays empty.

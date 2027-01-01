@@ -1,5 +1,9 @@
-# Mesurer les performances
+<!-- Keep in sync with README.fr.md. -->
 
-- [Mesures des maps, des fichiers et du calcul](../../legio-bench/README.md)
-- [Comparaison avec Hazelcast et Caffeine](../../legio-benchmark/README.md)
-- [Observatoire HTTP](../../docs/guides/observatory-http.fr.md) : coût des lectures de l’API d’observation.
+# Measure performance
+
+[Français](README.fr.md)
+
+- [Measurements of maps, files and compute](../../legio-bench/README.md)
+- [Comparison with Hazelcast and Caffeine](../../legio-benchmark/README.md)
+- [HTTP observatory](../../docs/guides/observatory-http.md): cost of the reads of the observation API.

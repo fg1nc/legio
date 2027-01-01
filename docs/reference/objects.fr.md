@@ -1,4 +1,4 @@
-[Guides Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](objects.md)
+[Guides Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](objects.md)
 
 <!-- À tenir à jour avec objects.md. -->
 
@@ -55,7 +55,7 @@ map `orders`. Un objet existe tant qu’il contient quelque chose. Ouvrir un acc
 | `cp-map` | map CP | `entries`, `bytes` | aucune |
 
 `DistributedObjects` a une constante par type. Les types de `queue` à `counter` demandent le module
-[`legio-collections`](../../legio-collections/README.md), les six derniers des membres CP. Un cluster qui ne les a pas ne les
+[`legio-collections`](../../legio-collections/README.fr.md), les six derniers des membres CP. Un cluster qui ne les a pas ne les
 liste pas et refuse leur nom par une `IllegalArgumentException`. Un serveur plus récent que le client peut lister d’autres types.
 
 **Local ou cluster.** `cluster()` mesure tout l’objet : chaque membre donne la même réponse. `local()` est ce que le membre
@@ -149,4 +149,4 @@ membre CP avant la première `destroy` : jusque-là une `list` peut être incomp
 
 - Les tâches, plannings, calculs détachés et flux ont des propriétaires et des exécutions en cours. Utiliser `cancel`, `removeJob` et `cancelStream`.
 - Les [arborescences de fichiers](files.fr.md) ont leur propre suppression.
-- Un cache JCache garde [`destroyCache`](../../legio-jcache/README.md).
+- Un cache JCache garde [`destroyCache`](../../legio-jcache/README.fr.md).

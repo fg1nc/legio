@@ -1,8 +1,12 @@
-# Fichiers partagés
+<!-- Keep in sync with README.fr.md. -->
 
-Importez `io.fginc.legio.files.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.fr.md#façades-et-contrats).
+# Shared files
 
-Ajouter `legio-files` à l’exécution sur les membres qui ouvrent des fichiers. Ils peuvent être légers et ne détenir aucune partition. Sélectionner le service avant de démarrer le membre.
+[Français](README.fr.md)
+
+Import `io.fginc.legio.files.api.*` to use the local facade. See the [dependencies by role](../docs/reference/member-capabilities.md#facades-and-contracts).
+
+Add `legio-files` at runtime on the members that open files. They can be lite members and hold no partition. Select the service before you start the member.
 
 ```java
 var config = LegioConfig.builder()
@@ -10,15 +14,15 @@ var config = LegioConfig.builder()
         .build();
 try (var node = LegioNode.start(config)) {
     var report = LegioFiles.on(node, "docs").path("report.txt");
-    Files.writeString(report, "Rapport du jour");
+    Files.writeString(report, "Today's report");
     System.out.println(Files.readString(LegioFiles.fileSystem(node).getPath("/docs/report.txt")));
 }
 ```
 
-Le module fournit le schéma NIO `legio:` sur le classpath et le module path. Seuls les membres qui sélectionnent le service y attachent leur système de fichiers. `Path.of(URI.create("legio:/docs/report.txt"))` convient quand un seul cluster est attaché. Sinon indiquer le cluster, par exemple `legio://production/docs/report.txt`. L’arrêt du membre détache son système de fichiers.
+The module provides the NIO scheme `legio:` on the classpath and the module path. Only the members that select the service attach their file system to it. `Path.of(URI.create("legio:/docs/report.txt"))` works when a single cluster is attached. Otherwise give the cluster, for example `legio://production/docs/report.txt`. When the member stops, it detaches its file system.
 
-Les membres de stockage ont seulement besoin de `legio-core` et `legio-api`. Le module écrit des blocs immuables de 4 Mio au maximum dans les maps réservées `__legio.binary:files/<arbre>/@blocks`. Le catalogue reste à la racine `__legio.binary:files`. Le marqueur `@blocks` indique le stockage à utiliser, même quand aucun moteur Files ne tourne. Les écritures confirment les copies disponibles avant de publier le fichier. Les transferts de partitions transportent les entrées, y compris les blocs, sans exécuter le moteur de fichiers.
+The storage members need only `legio-core` and `legio-api`. The module writes immutable blocks of 4 MiB at most to the reserved maps `__legio.binary:files/<tree>/@blocks`. The catalog stays at the root `__legio.binary:files`. The `@blocks` marker tells which storage to use, even when no Files engine is running. Writes confirm the available copies before they publish the file. Partition transfers carry the entries, blocks included, without running the file engine.
 
-Chaque lecture de bloc vérifie la longueur et le SHA-256 enregistré dans le manifeste. Si la copie primaire est absente ou illisible, la lecture interroge les autres copies. Si aucune copie valide ne répond, la lecture échoue avec une `IOException`. Les lecteurs maintiennent un bail sur la version ouverte. `LegioFiles.on(node, "docs").sweep()` récupère les restes d’écritures interrompues et libère les versions devenues inutiles.
+Each block read checks the length and the SHA-256 recorded in the manifest. If the primary copy is absent or unreadable, the read queries the other copies. If no valid copy answers, the read fails with an `IOException`. Readers hold a lease on the open version. `LegioFiles.on(node, "docs").sweep()` collects the leftovers of interrupted writes and frees the versions that are no longer needed.
 
-`:legio-files:test` vérifie l’activation et le détachement NIO. `:legio-core:simTest --tests '*SimulatedFilesRolesTest'` remplace les deux membres de stockage après la perte du seul client, relit les octets depuis un autre membre léger et simule un bloc altéré puis manquant.
+`:legio-files:test` checks the NIO activation and detachment. `:legio-core:simTest --tests '*SimulatedFilesRolesTest'` replaces the two storage members after the loss of the only client, rereads the bytes from another lite member and simulates a block that is corrupted and then missing.

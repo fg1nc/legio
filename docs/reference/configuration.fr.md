@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](configuration.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](configuration.md)
 
 <!-- À garder synchronisé avec configuration.md. -->
 
@@ -41,7 +41,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_PARTITION_COUNT` | `271` | Identique sur tous les nœuds |
 | `LEGIO_LITE_MEMBER` | `true` pour `legio-console`, `false` ailleurs | `true` : membre « lite », ne stocke aucune donnée |
 | `LEGIO_CP_MEMBERS` | `0` | Membres CP du [mode CP](cluster.fr.md#mode-cp-raft) : 0 (coupé) ou au moins 3, de préférence impair ; le même sur tous les membres |
-| `LEGIO_CP_VOTERS` | aucun | Votants CP fixes, à la place de `LEGIO_CP_MEMBERS` : au moins trois `LEGIO_NODE_ID` séparés par des virgules (`legio-0,legio-1,legio-2`), la même liste sur tous les membres. Sur `legio-server`, permet aussi la [reprise des lots](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur) |
+| `LEGIO_CP_VOTERS` | aucun | Votants CP fixes, à la place de `LEGIO_CP_MEMBERS` : au moins trois `LEGIO_NODE_ID` séparés par des virgules (`legio-0,legio-1,legio-2`), la même liste sur tous les membres. Sur `legio-server`, permet aussi la [reprise des lots](../../legio-batch/README.fr.md#reprendre-un-lot-sur-un-autre-coordinateur) |
 | `LEGIO_CP_SESSION_TTL_MS` | `30000` | Durée de vie de la session CP d'un membre après son dernier signe de vie ; à son terme, ses verrous et permis CP sont libérés |
 | `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Entrées appliquées d'un groupe Raft avant qu'il prenne un snapshot et coupe son journal |
 | `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | aucun | Où tourne le nœud : zone, baie, machine. Les copies d'une partition vont sur des hôtes, puis des baies et des zones différents (voir [Topologie](cluster.fr.md#topologie)) ; pris en compte quand tous les membres de données en déclarent une |
@@ -101,10 +101,10 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_TLS_RELOAD_INTERVAL_MS` | `60000` | Période de relecture des fichiers TLS, y compris ceux de `LEGIO_HTTP_TLS_…` ; `0` : seulement sur demande (voir [Renouveler les certificats](security.fr.md#renouveler-les-certificats)) |
 | `LEGIO_CLUSTER_SECRET` | aucun | Secret que chaque nœud doit détenir pour rejoindre le cluster, 16 caractères au moins (`openssl rand -base64 32`) |
 | `LEGIO_HTTP_PORT` | `8080`, ou le suivant libre (100 essais) | `legio-server` seulement : port de l'API HTTP. Non défini, un port occupé est sauté ; défini, ce port exactement ou le serveur s'arrête |
-| `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` sans contrôle d’accès HTTP, sinon toutes les interfaces | `legio-server` seulement : adresse IP ou nom d’hôte de cette machine où l’API HTTP écoute, IPv6 compris (`::1`), sans port. Le contrôle d’accès est un jeton, `LEGIO_HTTP_CLIENTS` ou une [extension qui connecte des utilisateurs](../../legio-server/README.md#extensions). `0.0.0.0` ouvre toutes les interfaces, IPv4 et IPv6. Sans contrôle d’accès, une adresse hors boucle locale est acceptée avec un avertissement au démarrage. Une adresse que cette machine n’a pas arrête le démarrage. L’image Docker et le chart Helm règlent `0.0.0.0` |
+| `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` sans contrôle d’accès HTTP, sinon toutes les interfaces | `legio-server` seulement : adresse IP ou nom d’hôte de cette machine où l’API HTTP écoute, IPv6 compris (`::1`), sans port. Le contrôle d’accès est un jeton, `LEGIO_HTTP_CLIENTS` ou une [extension qui connecte des utilisateurs](../../legio-server/README.fr.md#extensions). `0.0.0.0` ouvre toutes les interfaces, IPv4 et IPv6. Sans contrôle d’accès, une adresse hors boucle locale est acceptée avec un avertissement au démarrage. Une adresse que cette machine n’a pas arrête le démarrage. L’image Docker et le chart Helm règlent `0.0.0.0` |
 | `LEGIO_HTTP_PROBE_PORT` | aucun | `legio-server` seulement : autre port, à la même adresse, qui sert seulement les sondes `/health`, en HTTP simple et sans jeton. Il a ses propres connexions : les sondes ont une réponse même quand l’API a atteint `LEGIO_HTTP_MAX_CONNECTIONS`. L’API sert toujours `/health` aussi. Ce port exactement ou le serveur s’arrête. Le chart Helm règle `8081` |
-| `LEGIO_JDBC` | `false` | Active le [service JDBC](../../legio-server/README.md#jdbc) dans legio-server |
-| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Hors boucle locale, HTTPS obligatoire, avec des comptes JDBC ou une [extension](../../legio-server/README.md#jdbc-et-extensions) qui connecte les utilisateurs |
+| `LEGIO_JDBC` | `false` | Active le [service JDBC](../../legio-server/README.fr.md#jdbc) dans legio-server |
+| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Hors boucle locale, HTTPS obligatoire, avec des comptes JDBC ou une [extension](../../legio-server/README.fr.md#jdbc-et-extensions) qui connecte les utilisateurs |
 | `LEGIO_JDBC_PORT` | `8765` | Port exact, 0 pour un port libre |
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Limite de lignes par résultat |
 | `LEGIO_JDBC_TABLES` | `aucune` | Maps SQL locales en lecture anonyme, séparées par des virgules |
@@ -123,17 +123,17 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_HTTP_TLS_CERTIFICATE`, `LEGIO_HTTP_TLS_PRIVATE_KEY` | le certificat du nœud | `legio-server` seulement : le même en deux fichiers PEM (certificat et sa chaîne, clé non chiffrée), à la place du magasin |
 | `LEGIO_HTTP_TOKEN` | aucun | `legio-server` seulement, jeton opérateur avec accès complet, 16 caractères au moins |
 | `LEGIO_HTTP_CLIENTS` | absent | `legio-server` seulement, une ligne `nom:jeton:read=map,rw=autre` par client, sans joker (jetons de 16 caractères au moins). `batch-read=id` et `batch-control=id` ouvrent un lot détaché, `workflow` les [fichiers de workflow](../guides/workflow-files.fr.md#7-le-lancer-sur-votre-cluster), `metrics` ouvre `GET /metrics` [et rien d’autre](security.fr.md#sécurité) |
-| `LEGIO_EXTENSIONS` | absent | `legio-server` seulement. [Extensions installées](../../legio-server/README.md#extensions) à démarrer, par leur nom, séparées par des virgules. Un JAR installé mais non nommé reste inactif |
-| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` seulement : préfixe des maps qui gardent les JAR et les copies des [lots durables](../../legio-batch/README.md#lancer-sans-application-java), et les résultats des étapes des workflows soumis au serveur, à déclarer dans `LEGIO_PERSISTENT_MAPS`. Même valeur sur tous les serveurs |
-| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | `legio-server` sans jeton seulement : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous ([sans jeton](../../legio-server/README.md#sans-jeton)) |
+| `LEGIO_EXTENSIONS` | absent | `legio-server` seulement. [Extensions installées](../../legio-server/README.fr.md#extensions) à démarrer, par leur nom, séparées par des virgules. Un JAR installé mais non nommé reste inactif |
+| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` seulement : préfixe des maps qui gardent les JAR et les copies des [lots durables](../../legio-batch/README.fr.md#lancer-sans-application-java), et les résultats des étapes des workflows soumis au serveur, à déclarer dans `LEGIO_PERSISTENT_MAPS`. Même valeur sur tous les serveurs |
+| `LEGIO_HTTP_ALLOWED_HOSTS` | aucun | `legio-server` sans jeton seulement : noms d'hôte acceptés en plus des adresses IP, de `localhost` et des noms du serveur ; `*` pour tous ([sans jeton](../../legio-server/README.fr.md#sans-jeton)) |
 | `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | `legio-server` et `legio-console --ui` : connexions HTTP ouvertes à la fois ; une de plus est fermée aussitôt |
 | `LEGIO_HTTP_MAX_KEY_BYTES` | 389 120 | `legio-server` accepte au plus ce nombre d’octets UTF-8 par clé de map dans le chemin après décodage. Au-delà, HTTP 414 |
 | `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` et `legio-console --ui` : secondes pour recevoir une requête entière (en-têtes et corps, téléversement compris) ; au-delà, la connexion est fermée. La réponse n'est pas limitée (flux d'événements) |
 | `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` seulement : niveau initial des logs. `--log-level` est prioritaire |
 | `LEGIO_LOG_BUFFER` | 5 242 880 | `legio-server` seulement : octets de logs récents conservés en mémoire, dont 20 % pour WARN et ERROR. `0` désactive le tampon |
-| `LEGIO_LOG_DIR` | aucun | `legio-server` seulement : répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs ([fichiers et niveaux temporaires](../../legio-server/README.md#historique-local-des-logs)) |
+| `LEGIO_LOG_DIR` | aucun | `legio-server` seulement : répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs ([fichiers et niveaux temporaires](../../legio-server/README.fr.md#historique-local-des-logs)) |
 | `LEGIO_LOG_FILE_BYTES` | 104 857 600 | `legio-server` seulement : budget total des fichiers de logs en octets, minimum 100 000. Indépendant du tampon mémoire |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | `legio-server` avec [`legio-otlp`](../../legio-otlp/README.md) (inclus dans l’image Docker) : destination des logs par OTLP |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | aucune | `legio-server` avec [`legio-otlp`](../../legio-otlp/README.fr.md) (inclus dans l’image Docker) : destination des logs par OTLP |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | aucune | Avec le même module : destination des métriques par OTLP ([guide](../guides/metrics-grafana.fr.md)) |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | aucune | Avec le même module : destination des traces par OTLP ([guide](../guides/traces-grafana.fr.md)) |
 | `LEGIO_FILE_TREE` | `demo` | Arborescence par défaut des commandes de fichiers |
@@ -165,7 +165,7 @@ A new version of Legio is available: 0.11.0 (you have 0.10.0). https://github.co
 ## Logs
 
 `legio-server` écrit ses logs sur la sortie d'erreur, une ligne par message (la console les écrit
-dans un fichier, voir [Essayer](../../REFERENCE.fr.md#essayer)) :
+dans un fichier, voir [Essayer](../REFERENCE.fr.md#essayer)) :
 `2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - …`. Ils passent par slf4j et
 Logback, configuré par `legio-server/src/main/resources/logback.xml` : horodatage atténué, niveau
 coloré (`%highlight` : ERROR rouge gras, WARN rouge, INFO bleu) et nom du logger en cyan.

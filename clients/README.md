@@ -1,49 +1,53 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # Legio HTTP v1
 
-Une application peut lire et modifier une entrée d’une map de chaînes depuis
-n’importe quel membre qui expose `legio-server`. Le client a seulement besoin
-d’une bibliothèque HTTP. En Python, utilisez [legio-client](python/README.md)
-pour manipuler les entrées sans construire les requêtes. Pour une intégration directe,
-consultez le [contrat OpenAPI](openapi.yaml) ou les exemples autonomes en
+[Français](README.fr.md)
+
+An application can read and change an entry of a string map from
+any member that exposes `legio-server`. The client only needs
+an HTTP library. In Python, use [legio-client](python/README.md)
+to work with entries without building the requests. For a direct integration,
+see the [OpenAPI contract](openapi.yaml) or the standalone examples in
 [Python](example.py), [Go](example.go), [JavaScript](example.mjs), [C#](example.cs),
-[Ruby](example.rb) et [Swift](example.swift). Cette page décrit le contrat.
+[Ruby](example.rb) and [Swift](example.swift). This page describes the contract.
 
-## Essayer
+## Try it
 
-La page [Clients HTTP](../docs/examples/http-clients.fr.md) lance les six exemples et la bibliothèque
-Python contre un cluster local, avec ou sans jeton.
+The [HTTP clients](../docs/examples/http-clients.md) page runs the six examples and the Python
+library against a local cluster, with or without a token.
 
-## Jetons et droits
+## Tokens and rights
 
-Un client envoie son jeton dans `Authorization: Bearer <jeton>`. Côté serveur, `LEGIO_HTTP_TOKEN` désigne le jeton opérateur avec accès
-complet. Garder les environnements séparés. Déclarer les comptes limités avec
-`LEGIO_HTTP_CLIENTS`. Sans ces deux réglages, le serveur autorise les accès
-anonymes, mais depuis sa propre machine seulement, sauf si `LEGIO_HTTP_BIND_ADDRESS`
-l’ouvre. Une autorisation `read=cities` suffit pour GET, `rw=cities` couvre les trois méthodes. Le serveur compare le nom décodé aux droits du compte.
+A client sends its token in `Authorization: Bearer <token>`. On the server side, `LEGIO_HTTP_TOKEN` sets the operator token, with full
+access. Keep the environments separate. Declare the limited accounts with
+`LEGIO_HTTP_CLIENTS`. Without these two settings, the server allows anonymous
+access, but only from its own machine, unless `LEGIO_HTTP_BIND_ADDRESS`
+opens it. A `read=cities` authorization is enough for GET, `rw=cities` covers all three methods. The server compares the decoded name with the rights of the account.
 
-## Cohérence par requête
+## Consistency per request
 
-L’en-tête facultatif `X-Legio-Consistency` accepte `ONE`, `QUORUM`, `ALL` ou `AVAILABLE`. Le serveur
-renvoie le niveau demandé dans le même en-tête. Vérifiez sa présence avant de vous
-fier au seuil avec un serveur ancien. Un niveau inconnu donne HTTP 400. Si le seuil
-est inaccessible, HTTP 503 peut suivre une écriture partielle. Voir les
-[seuils et garanties](../docs/reference/maps.fr.md#cohérence-par-opération).
+The optional `X-Legio-Consistency` header accepts `ONE`, `QUORUM`, `ALL` or `AVAILABLE`. The server
+returns the requested level in the same header. With an older server, check that the header is present before you
+rely on the threshold. An unknown level gives HTTP 400. If the threshold
+cannot be reached, HTTP 503 can follow a partial write. See the
+[thresholds and guarantees](../docs/reference/maps.md#consistency-per-operation).
 
-## Contrat sur le réseau
+## Contract on the network
 
-`/v1/maps/{name}/entries/{key}` désigne une entrée. Aucun paramètre de
-requête. Encoder **chaque segment séparément** en UTF-8 puis en pourcentage.
-Un espace donne `%20`, une barre oblique `%2F`, un signe plus `%2B` (un
-`+` littéral reste aussi un plus). Le serveur découpe avant de décoder,
-une seule fois. La clé littérale `%2F` s’écrit donc `%252F`. Configurer
-les éventuels mandataires pour préserver le chemin brut. Les segments vides,
-`.`, `..`, les contrôles ISO et les noms de map commençant par `__legio`
-sont interdits.
+`/v1/maps/{name}/entries/{key}` designates an entry. There are no query
+parameters. Encode **each segment separately** in UTF-8, then percent-encode it.
+A space gives `%20`, a slash `%2F`, a plus sign `%2B` (a
+literal `+` also stays a plus). The server splits the path before it decodes it,
+only once. The literal key `%2F` is therefore written `%252F`. Configure
+any proxies to preserve the raw path. Empty segments,
+`.`, `..`, ISO control characters and map names that start with `__legio`
+are forbidden.
 
-Le serveur compte les octets UTF-8 de la clé décodée, par exemple deux pour `%C3%A9`.
-Le plafond inclusif `LEGIO_HTTP_MAX_KEY_BYTES` vaut 389 120 par défaut. Le serveur
-HTTP du JDK et les mandataires peuvent refuser plus tôt l’URL encodée avec ses
-en-têtes, avant que Legio puisse renvoyer une erreur JSON.
+The server counts the UTF-8 bytes of the decoded key, for example two for `%C3%A9`.
+The inclusive limit `LEGIO_HTTP_MAX_KEY_BYTES` is 389,120 by default. The HTTP server
+of the JDK and the proxies can refuse the encoded URL with its
+headers earlier, before Legio can return a JSON error.
 
 ```sh
 entry="$LEGIO_URL/v1/maps/cities/entries/Paris%20%2B%20Lyon"
@@ -53,52 +57,52 @@ curl -i -H "$auth" "$entry"
 curl -i -H "$auth" -X DELETE "$entry"
 ```
 
-| Méthode | Corps de requête | Succès |
+| Method | Request body | Success |
 | --- | --- | --- |
-| PUT | Chaîne UTF-8 brute, de 0 à 1 048 576 octets | 201 sans corps à la création, 200 avec la valeur précédente au remplacement |
-| GET | Aucun | 200 avec la valeur exacte, même vide |
-| DELETE | Aucun | 200 avec la valeur supprimée |
+| PUT | Raw UTF-8 string, from 0 to 1,048,576 bytes | 201 without a body on creation, 200 with the previous value on replacement |
+| GET | None | 200 with the exact value, even if empty |
+| DELETE | None | 200 with the deleted value |
 
-Le type des chaînes est `text/plain; charset=utf-8`. PUT interprète toujours
-le corps en UTF-8. Aucune conversion JSON, aucun saut de ligne ajouté ou
-retiré. Une chaîne vide donne HTTP 200 avec zéro octet. PUT et DELETE
-renvoient la valeur précédente de la mutation atomique. Un type incompatible
-donne 409 et laisse l’entrée intacte.
+The type of the strings is `text/plain; charset=utf-8`. PUT always interprets
+the body as UTF-8. There is no JSON conversion, and no line break is added or
+removed. An empty string gives HTTP 200 with zero bytes. PUT and DELETE
+return the previous value of the atomic mutation. An incompatible type
+gives 409 and leaves the entry intact.
 
-Sur PUT, l’en-tête facultatif `X-Legio-Ttl-Millis` indique une durée en
-millisecondes. Zéro désactive l’expiration. Sans cet en-tête, la durée de
-la map s’applique. Mettez à jour le serveur et les clients ensemble.
+On PUT, the optional `X-Legio-Ttl-Millis` header gives a duration in
+milliseconds. Zero disables expiration. Without this header, the duration of
+the map applies. Upgrade the server and the clients together.
 
-## Erreurs et compatibilité
+## Errors and compatibility
 
-Traiter d’abord le statut HTTP. Les erreurs applicatives contiennent un
-objet JSON tel que `{"error":"not_found"}`. Une erreur de transport HTTP
-ou une URI mal formée peut produire une réponse sans JSON.
+Handle the HTTP status first. Application errors contain a
+JSON object such as `{"error":"not_found"}`. An HTTP transport error
+or a malformed URI can produce a response without JSON.
 
-| Statut | Champ `error` | Interprétation |
+| Status | `error` field | Meaning |
 | --- | --- | --- |
-| 400 | `invalid_request` | Segment interdit, paramètre ou UTF-8 invalide |
-| 401 | Aucun | Jeton absent ou invalide |
-| 403 | `Forbidden` | Droit insuffisant sur la map |
-| 404 | `not_found` | Clé absente lors d’un GET ou DELETE |
-| 404 | `unknown_resource` | Chemin inconnu sous `/v1/` |
-| 405 | `method_not_allowed` | Consulter l’en-tête `Allow` |
-| 409 | `not_a_string` | GET, PUT ou DELETE sur une valeur d’un autre type, ou d’une classe inconnue du serveur |
-| 413 | `value_too_large` | Limite de PUT dépassée |
-| 414 | `key_too_large` | Clé décodée trop longue, entrée inchangée |
-| 500 | `internal_error` | Échec inattendu du serveur, résultat d’une mutation inconnu |
-| 503 | `unknown_outcome` | Mutation peut-être appliquée, ne pas rejouer automatiquement |
-| 503 | `unavailable` | Opération refusée, rien n’a été écrit : elle peut être refaite |
+| 400 | `invalid_request` | Forbidden segment, invalid parameter or invalid UTF-8 |
+| 401 | None | Missing or invalid token |
+| 403 | `Forbidden` | Insufficient rights on the map |
+| 404 | `not_found` | Key absent on a GET or DELETE |
+| 404 | `unknown_resource` | Unknown path under `/v1/` |
+| 405 | `method_not_allowed` | See the `Allow` header |
+| 409 | `not_a_string` | GET, PUT or DELETE on a value of another type, or of a class unknown to the server |
+| 413 | `value_too_large` | PUT limit exceeded |
+| 414 | `key_too_large` | Decoded key too long, entry unchanged |
+| 500 | `internal_error` | Unexpected failure of the server, outcome of a mutation unknown |
+| 503 | `unknown_outcome` | Mutation perhaps applied, do not replay automatically |
+| 503 | `unavailable` | Operation refused, nothing was written: it can be done again |
 
-Après une coupure, un délai dépassé, un 500 ou un 503 `unknown_outcome`, une
-écriture peut déjà avoir pris effet. Relire la clé avant de décider de réémettre une mutation,
-surtout si plusieurs clients écrivent. La v1 conserve les garanties de la
-map distribuée et ne fournit aucun identifiant de déduplication.
+After a lost connection, a timeout, a 500 or a 503 `unknown_outcome`, a
+write may already have taken effect. Read the key again before you decide to send a mutation again,
+especially if several clients write. v1 keeps the guarantees of the
+distributed map and provides no deduplication identifier.
 
-Les ajouts compatibles restent sous `/v1/`. Ignorer les en-têtes et champs
-JSON inconnus et traiter un statut inconnu comme une réponse inattendue.
-Une rupture du contrat nécessite un autre préfixe de version. Les routes
-historiques de Nuntius et celles de la console restent indépendantes.
-`/map-ops/`, `/maps/` et `/replicated/` renvoient toutefois ces mêmes codes
-d’erreur. Une écriture de plusieurs entrées, comme `/map-ops/<map>/putAll`, répond
-`unknown_outcome` dès qu’elle échoue en route, car une partie a pu être écrite.
+Compatible additions stay under `/v1/`. Ignore unknown headers and JSON
+fields, and treat an unknown status as an unexpected response.
+A breaking change of the contract requires another version prefix. The historical
+routes of Nuntius and those of the console stay independent. However,
+`/map-ops/`, `/maps/` and `/replicated/` return these same error
+codes. A write of several entries, such as `/map-ops/<map>/putAll`, answers
+`unknown_outcome` as soon as it fails on the way, because a part may have been written.

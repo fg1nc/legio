@@ -1,46 +1,50 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-otel
 
-Un adaptateur OpenTelemetry pour le `MapTracer` du cœur : un span par opération de map, côté appelant,
-rattaché au contexte courant. L'application garde la main sur le SDK, l'échantillonnage, l'exporteur
-et l'arrêt.
+[Français](README.fr.md)
 
-- **Dépend de** : [`legio-core`](../legio-core/README.md) et `io.opentelemetry:opentelemetry-api`
-  (1.69.1), tous deux exposés en `api`. Pas de SDK : c'est à l'application d'en fournir un. Module
+An OpenTelemetry adapter for the `MapTracer` of the core: one span per map operation, on the caller side,
+attached to the current context. The application stays in control of the SDK, the sampling, the exporter
+and the shutdown.
+
+- **Depends on**: [`legio-core`](../legio-core/README.md) and `io.opentelemetry:opentelemetry-api`
+  (1.69.1), both exposed as `api`. No SDK: the application must provide one. Module
   `io.fginc.legio.otel`.
-- Le cœur ne connaît pas OpenTelemetry : il appelle l'interface `io.fginc.legio.spi.MapTracer`, que ce
-  module implémente.
+- The core does not know OpenTelemetry: it calls the interface `io.fginc.legio.spi.MapTracer`, which this
+  module implements.
 
-## Utilisation
+## Usage
 
-Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
+Use the [version of the cluster](../docs/REFERENCE.md#gradle-dependency-and-publishing).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-otel:$legioVersion") }
 ```
 
 ```java
-OpenTelemetry telemetry = …;   // le SDK configuré par l'application
+OpenTelemetry telemetry = …;   // the SDK configured by the application
 LegioNode legio = LegioNode.start(LegioConfig.builder()
         .mapTracer(new OpenTelemetryMapTracer(telemetry))
         .build());
 ```
 
-Chaque opération sur une clé produit un span `legio.map.<Opération>` (par exemple `legio.map.Put`) du
-traceur `io.fginc.legio.otel`, rattaché au contexte courant, qui englobe le routage et ses nouvelles tentatives. Il est le span courant jusqu'à la fin de
-l'opération : les logs écrits pendant ce temps peuvent porter sa trace. Un échec le marque
-`ERROR`. Aucune clé, valeur, nom de map ni exception n'est exportée.
+Each operation on a key produces a span `legio.map.<Operation>` (for example `legio.map.Put`) of the
+tracer `io.fginc.legio.otel`, attached to the current context, which covers the routing and its retries. It is the current span until the end of
+the operation: the logs written during this time can carry its trace. A failure marks it
+`ERROR`. No key, value, map name or exception is exported.
 
-Une opération asynchrone (`getAsync`, `putAllAsync`…) produit un seul span, lot compris, rattaché au contexte de
-l'appelant. Il n'est le span courant d'aucun thread : les fonctions de rappel ne portent pas sa trace.
+An asynchronous operation (`getAsync`, `putAllAsync`…) produces a single span, batch included, attached to the context of
+the caller. It is the current span of no thread: the callbacks do not carry its trace.
 
-`legio-server` n'a pas besoin de ce code : [`legio-otlp`](../legio-otlp/README.md) branche cet adaptateur pour lui.
+`legio-server` does not need this code: [`legio-otlp`](../legio-otlp/README.md) plugs in this adapter for it.
 
 ## Configuration
 
-Aucune : tout passe par le `OpenTelemetry` fourni au constructeur.
+None: everything goes through the `OpenTelemetry` given to the constructor.
 
-## Voir aussi
+## See also
 
-[Référence](../docs/reference/observability.fr.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
-démo `metrics` de [`legio-examples`](../legio-examples/README.md) (exporteur en mémoire, sans
-collecteur) : `./gradlew demo -Pdemo=metrics`. Mesures locales : [`legio-metrics`](../legio-metrics/README.md).
+[Reference](../docs/reference/observability.md#metrics-and-traces) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (Modules) ·
+`metrics` demo of [`legio-examples`](../legio-examples/README.md) (in-memory exporter, without a
+collector): `./gradlew demo -Pdemo=metrics`. Local measurements: [`legio-metrics`](../legio-metrics/README.md).

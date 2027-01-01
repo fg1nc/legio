@@ -1,17 +1,21 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-dataset-csv
 
-Source et destination CSV des datasets de Legio (module JPMS `io.fginc.legio.dataset.csv`). Dépendances
-à l'exécution : `legio-core`, slf4j et [FastCSV](https://fastcsv.org) (100 Ko, sans dépendance), qui lit et écrit le format.
+[Français](README.fr.md)
 
-Installez ce connecteur sur le membre qui soumet le job et les
-[exécuteurs Dataset](../legio-dataset/README.md#placer-une-étape) qui lisent ou
-écrivent du CSV. Le service Dataset y annonce `dataset.csv@1`.
-Pour une URI `legio:`, ajoutez aussi [`legio-files`](../legio-files/README.md)
-et activez `service(LegioFiles.SERVICE)` sur ces membres.
+CSV source and destination of Legio datasets (JPMS module `io.fginc.legio.dataset.csv`). Runtime
+dependencies: `legio-core`, slf4j and [FastCSV](https://fastcsv.org) (100 KB, no dependency), which reads and writes the format.
 
-Ajoutez [`legio-dataset-client`](../legio-dataset-client/README.md) pour
-soumettre depuis un membre sans moteur. Le connecteur seul n’installe pas
-`legio-dataset`. Installez ce moteur explicitement sur les exécuteurs.
+Install this connector on the member that submits the job and on the
+[Dataset executors](../legio-dataset/README.md#place-a-stage) that read or
+write CSV. The Dataset service announces `dataset.csv@1` there.
+For a `legio:` URI, also add [`legio-files`](../legio-files/README.md)
+and enable `service(LegioFiles.SERVICE)` on these members.
+
+Add [`legio-dataset-client`](../legio-dataset-client/README.md) to
+submit from a member without an engine. The connector alone does not install
+`legio-dataset`. Install this engine explicitly on the executors.
 
 ```java
 Dataset<Row> sales = Datasets.on(legio)
@@ -20,55 +24,55 @@ Dataset<Row> sales = Datasets.on(legio)
 sales.write(CsvSink.to("/shared/out").overwriting());
 ```
 
-- **Lecture.** Une partition par fichier `.csv` visible d'un répertoire (ou un seul fichier). UTF-8,
-  RFC 4180 (guillemets, retours à la ligne dans un champ), BOM ignoré. Première ligne d'en-tête par
-  défaut (`header(false)`, `columns(...)` sinon). Les colonnes sont du texte sauf `type(colonne,
-  CsvType.INT | LONG | DOUBLE | DECIMAL | BOOLEAN | DATE)`, aussi sur un nom généré (`c0`, `c1`… sans
-  en-tête, autant que de champs dans le premier enregistrement). Un champ vide vaut `null`, `""` la
-  chaîne vide. Une ligne vide est sautée, sauf avec une seule colonne : c'est alors une ligne `null`,
-  comme `CsvSink` l'écrit. Du texte après un guillemet fermant (`"a"b`) fait échouer la tâche. Tout `Filter` est accepté : chaque ligne est testée à la lecture.
-- **Fichiers non maîtrisés.** Un enregistrement de plus de `maxRecordChars` caractères (16 Mi par
-  défaut) fait échouer la tâche au lieu de grossir sans fin en mémoire ; un lien symbolique du
-  répertoire n'est pas lu.
-- **Écriture.** Un fichier `part-0000N.csv` par partition, puis `_SUCCESS`. Chaque partition est écrite
-  dans un fichier caché propre à l'écriture, renommé sans remplacement : une seconde tentative ne
-  l'écrase pas. Les fichiers prennent leur nom à la validation, une fois toutes les partitions écrites :
-  une tâche attardée d'une écriture précédente ne glisse jamais son fichier dans la suivante. Un
-  répertoire qui contient déjà une écriture est refusé, sauf `overwriting()`.
-- **Remplacement.** Avec `overwriting()`, les fichiers précédents restent lisibles jusqu'à ce que toutes les nouvelles
-  partitions soient écrites : un job qui échoue ou est annulé avant ne change rien. La validation retire ensuite les
-  anciens fichiers, puis montre les nouveaux. Pendant ce court moment, il en manque et `_SUCCESS` est absent.
-- **Export relancé.** `sales.write("ventes-2026-03-31", CsvSink.to(...))` se relance avec le même identifiant après
-  un arrêt à n'importe quel moment, même entre deux renommages : les fichiers manquants sont ajoutés, et un
-  export terminé ne change plus. `_SUCCESS` est un fichier texte qui nomme l'export affiché et les 1 000
-  précédents : gardez-le tant que l'un d'eux peut être relancé.
-  [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
-- **Emplacement.** Chemin ou URI (`legio:`, `file:`) qui désigne les mêmes fichiers sur les membres qui y accèdent.
-- **Gros fichiers.** Par défaut, une seule tâche lit chaque fichier. Avec `multiline(false)`, un fichier de plus de 64 Mio
-  est lu en plusieurs parts, une par partition (`partBytes(...)` change cette taille). Aucun champ ne doit alors contenir
-  de retour à la ligne : sinon le job échoue en le disant, quelle que soit la taille du fichier. Tant que la tâche qui le
-  trouve n'a pas échoué, d'autres peuvent rendre des lignes fausses : ne gardez un résultat qu'une fois tout le fichier lu.
+- **Reading.** One partition per visible `.csv` file of a directory (or a single file). UTF-8,
+  RFC 4180 (quotes, line breaks inside a field), BOM ignored. The first line is a header by
+  default (`header(false)`, `columns(...)` otherwise). Columns are text unless you call `type(column,
+  CsvType.INT | LONG | DOUBLE | DECIMAL | BOOLEAN | DATE)`, also on a generated name (`c0`, `c1`… without
+  a header, as many as there are fields in the first record). An empty field is `null`, `""` is the
+  empty string. An empty line is skipped, except with a single column: it is then a `null` row,
+  as `CsvSink` writes it. Text after a closing quote (`"a"b`) makes the task fail. Any `Filter` is accepted: each row is tested as it is read.
+- **Files you do not control.** A record of more than `maxRecordChars` characters (16 Mi by
+  default) makes the task fail instead of growing in memory without end; a symbolic link in the
+  directory is not read.
+- **Writing.** One `part-0000N.csv` file per partition, then `_SUCCESS`. Each partition is written
+  to a hidden file that belongs to this write, renamed without replacement: a second attempt does not
+  overwrite it. The files take their name at commit, once all the partitions are written:
+  a delayed task of a previous write never slips its file into the next one. A
+  directory that already contains a write is refused, unless you use `overwriting()`.
+- **Replacement.** With `overwriting()`, the previous files stay readable until all the new
+  partitions are written: a job that fails or is canceled before that changes nothing. The commit then removes the
+  old files, then shows the new ones. During that short time, files are missing and `_SUCCESS` is absent.
+- **Export run again.** `sales.write("sales-2026-03-31", CsvSink.to(...))` can be run again with the same id after
+  a stop at any point, even between two renames: the missing files are added, and a
+  finished export no longer changes. `_SUCCESS` is a text file that names the export shown and the 1,000
+  before it: keep it as long as one of them may run again.
+  [Exact guarantee](../docs/reference/datasets.md#run-an-export-again-after-a-stop).
+- **Location.** A path or URI (`legio:`, `file:`) that designates the same files on the members that access it.
+- **Large files.** By default, a single task reads each file. With `multiline(false)`, a file of more than 64 MiB
+  is read in several parts, one per partition (`partBytes(...)` changes this size). No field may then contain
+  a line break: otherwise the job fails and says so, whatever the size of the file. Until the task that
+  finds it has failed, others can return wrong rows: keep a result only once the whole file has been read.
 
-## Export vers un tableur
+## Export to a spreadsheet
 
-Pour remettre des données de tiers à un utilisateur de tableur, activez explicitement
-`forSpreadsheet()` sur le sink. Le mode CSV ordinaire conserve les textes à l'identique, même
-lorsqu'ils ressemblent à des formules. Les guillemets CSV seuls délimitent un champ et n'imposent
-pas au tableur de le traiter comme du texte.
+To hand third-party data to a spreadsheet user, explicitly enable
+`forSpreadsheet()` on the sink. The ordinary CSV mode keeps texts as they are, even
+when they look like formulas. CSV quotes alone delimit a field and do not force
+the spreadsheet to treat it as text.
 
 ```java
 sales.write(CsvSink.to("/shared/export").delimiter(';').forSpreadsheet());
 ```
 
-L'option ajoute une apostrophe avant les en-têtes et les valeurs textuelles qui commencent par
-`=`, `+`, `-` ou `@`, y compris leurs variantes pleine largeur, même après des espaces. Elle traite
-aussi les caractères de contrôle et de format en tête de champ (tabulation, retour à la ligne, BOM…).
-Ainsi la chaîne `"-42"` devient `'-42`, tandis que le nombre `-42` reste `-42`. Les nombres Java
-usuels (types primitifs enveloppés, `BigDecimal` et `BigInteger`) conservent leur représentation.
+The option adds an apostrophe before the headers and the text values that start with
+`=`, `+`, `-` or `@`, including their full-width variants, even after spaces. It also handles
+the control and format characters at the start of a field (tab, line break, BOM…).
+So the string `"-42"` becomes `'-42`, while the number `-42` stays `-42`. The usual Java
+numbers (wrapped primitive types, `BigDecimal` and `BigInteger`) keep their representation.
 
-Réservez ce mode à la présentation. L'apostrophe fait partie du fichier et `CsvSource` la conserve
-à la relecture. Deux noms de colonnes distincts peuvent ainsi devenir identiques. Utilisez la même
-version du connecteur sur les membres qui traitent le CSV et vérifiez le séparateur et l'interprétation des cellules
-dans le tableur cible. Selon l'importateur ou après un réenregistrement, la protection peut être
-perdue. Pour des données non fiables, importez les colonnes comme texte avec le calcul des formules
-désactivé.
+Use this mode for presentation only. The apostrophe is part of the file and `CsvSource` keeps it
+when it reads the file back. Two distinct column names can therefore become identical. Use the same
+version of the connector on the members that process the CSV, and check the separator and the interpretation of the cells
+in the target spreadsheet. Depending on the importer, or after the file is saved again, the protection can be
+lost. For untrusted data, import the columns as text with formula calculation
+disabled.

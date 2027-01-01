@@ -1,9 +1,13 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-collections
 
-Pour utiliser les collections distribuées, ajoutez ce module à **tous les membres**
-d’un cluster neuf, y compris les membres légers. Utilisez la même version que
-le cœur. Le serveur et la console l’incluent. Le membre découvre les fournisseurs
-sur le classpath ou le chemin des modules Java, sans option de démarrage.
+[Français](README.fr.md)
+
+To use the distributed collections, add this module to **all members**
+of a new cluster, lite members included. Use the same version as
+the core. The server and the console include it. The member discovers the providers
+on the classpath or the Java module path, without a startup option.
 
 ```kotlin
 dependencies {
@@ -14,114 +18,114 @@ dependencies {
 
 ```java
 try (var node = LegioNode.start()) {
-    var queue = node.<String>memberQueue("travail", 32);
-    if (queue.offer("commande-1")) {
+    var queue = node.<String>memberQueue("work", 32);
+    if (queue.offer("order-1")) {
         System.out.println(queue.poll());
     }
 }
 ```
 
-Pour du code qui tourne aussi sur un client HTTP, préférez `queue`, `crdtSet`, `topic` et `counter`, avec un codec
-si les éléments ne sont pas du texte. La page
-[Collections et services](../docs/reference/services.fr.md) compare les deux accès.
+For code that also runs on an HTTP client, prefer `queue`, `crdtSet`, `topic` and `counter`, with a codec
+if the elements are not text. The page
+[Collections and services](../docs/reference/services.md) compares the two kinds of access.
 
-La console appelle `CollectionCounts.from(info)` sur la vue du cluster pour compter les files et
-topics qui ont déjà reçu une écriture. Les curseurs ne comptent pas comme des
-topics. Pour utiliser ce relevé directement en Java, déclarez le module avec
-`implementation` et importez `io.fginc.legio.collections.api.CollectionCounts`.
+The console calls `CollectionCounts.from(info)` on the view of the cluster to count the queues and
+topics that have already received a write. Cursors do not count as
+topics. To use these counts directly in Java, declare the module with
+`implementation` and import `io.fginc.legio.collections.api.CollectionCounts`.
 
-## Choisir une structure
+## Choose a structure
 
-| Accès sur le membre | Garantie et limite |
+| Access on the member | Guarantee and limit |
 |---|---|
-| `memberReplicatedMap` | Lecture locale. Les écritures concurrentes convergent selon leur date puis l’identité du processus. |
-| `counter` | Somme des contributions signées par processus. Deux membres peuvent lire des valeurs différentes avant synchronisation. |
-| `memberSet` | Un retrait ne supprime que les ajouts déjà observés. Un ajout concurrent survit. |
-| `memberQueue` | File FIFO. Une file pleine refuse `offer`. Si la réponse à `poll` se perd, le client signale une issue inconnue et ne rejoue pas le retrait. |
-| `DurableQueue.on` | Petite file FIFO avec réservation et acquittement explicite. Une réservation expirée peut être reprise. |
-| `multiMap` | Valeurs distinctes sous une clé, dans leur ordre d’ajout. Une clé pleine refuse `add`. Voir [ses règles et son coût](../docs/reference/multimap.fr.md). |
-| `memberTopic` | Journal borné. Chaque nom d’abonné partage un curseur. Après un écrasement, `resumeAtOldest()` accepte la perte et reprend au plus ancien message. `addMessageListener` avance le curseur après chaque rappel et annonce la perte. |
-| `ringBuffer` | Journal borné lu par séquence. Chaque lecteur garde sa position. Une position écrasée ou perdue lève `SequenceGoneException`. Voir [ses règles et son coût](../docs/reference/ring-buffer.fr.md). |
-| `list` | Liste ordonnée avec doublons, lue et modifiée par indice. Une liste pleine refuse `add`. Un parcours par pages lève `ConcurrentModificationException` si des éléments ont changé de place. Voir [ses règles et son coût](../docs/reference/list.fr.md). |
+| `memberReplicatedMap` | Local read. Concurrent writes converge by their date, then by the identity of the process. |
+| `counter` | Sum of the signed contributions of each process. Two members can read different values before they synchronize. |
+| `memberSet` | A removal deletes only the additions already observed. A concurrent addition survives. |
+| `memberQueue` | FIFO queue. A full queue refuses `offer`. If the answer to `poll` is lost, the client reports an unknown outcome and does not repeat the removal. |
+| `DurableQueue.on` | Small FIFO queue with reservation and explicit acknowledgment. An expired reservation can be taken over. |
+| `multiMap` | Distinct values under a key, in the order they were added. A full key refuses `add`. See [its rules and its cost](../docs/reference/multimap.md). |
+| `memberTopic` | Bounded log. Each subscriber name shares a cursor. After an overwrite, `resumeAtOldest()` accepts the loss and resumes at the oldest message. `addMessageListener` advances the cursor after each callback and announces the loss. |
+| `ringBuffer` | Bounded log read by sequence. Each reader keeps its own position. An overwritten or lost position throws `SequenceGoneException`. See [its rules and its cost](../docs/reference/ring-buffer.md). |
+| `list` | Ordered list with duplicates, read and changed by index. A full list refuses `add`. An iteration by pages throws `ConcurrentModificationException` if elements have moved. See [its rules and its cost](../docs/reference/list.md). |
 
-`counter(nom).session()` garantit de relire ses propres changements et de ne jamais reculer. Avec `read` et `add`,
-cette garantie suit un utilisateur d'un membre à l'autre. Voir
-[Compteurs et sessions](../docs/reference/services.fr.md#compteurs-et-sessions).
+`counter(name).session()` guarantees that you read your own changes and never go back. With `read` and `add`,
+this guarantee follows a user from one member to another. See
+[Counters and sessions](../docs/reference/services.md#counters-and-sessions).
 
-Une petite map à copie locale, un compteur ou un ensemble lance les échanges
-périodiques à la première utilisation ou à la réception de changements.
-Une coupure peut retarder la convergence. Une modification peut disparaître
-si son auteur tombe avant de la transmettre.
+A small map with a local copy, a counter or a set starts the periodic
+exchanges on first use or when it receives changes.
+A network partition can delay convergence. A change can disappear
+if its author crashes before passing it on.
 
-### Durée de vie d'une entrée répliquée
+### Lifetime of a replicated entry
 
 ```java
 ReplicatedMap<String, String> sessions = node.memberReplicatedMap("sessions");
-sessions.put("s-1", "alice", Duration.ofMinutes(30));  // Duration.ZERO : jamais
-sessions.put("s-1", "alice");                          // retire l'échéance
+sessions.put("s-1", "alice", Duration.ofMinutes(30));  // Duration.ZERO: never
+sessions.put("s-1", "alice");                          // removes the deadline
 ```
 
-L'échéance est la date de l'écriture plus la durée. Elle voyage avec l'entrée et chaque membre la
-compare à son horloge. Gardez les horloges synchronisées bien en deçà du plus petit TTL. Une durée
-négative est refusée, une durée inférieure à la milliseconde compte pour une milliseconde.
-La purge regarde chaque seconde les seules entrées échues. Sans aucune durée de vie, elle ne démarre pas.
-Les règles de conflit, la mémoire et les limites sont dans la
-[référence](../docs/reference/maps.fr.md#durée-de-vie-dans-une-map-répliquée).
+The deadline is the date of the write plus the duration. It travels with the entry and each member
+compares it with its own clock. Keep the clocks synchronized well within the smallest TTL. A negative
+duration is refused, and a duration below one millisecond counts as one millisecond.
+Every second, the purge looks only at the entries that are due. Without any lifetime, it does not start.
+The conflict rules, the memory and the limits are in the
+[reference](../docs/reference/maps.md#time-to-live-in-a-replicated-map).
 
-## Écouter les changements
+## Listen to changes
 
 ```java
-sessions.addEntryListener(e -> afficher(e.type(), e.key()), true);                      // cette copie de la map
-node.<String>addSetListener("tags", e -> afficher(e.type(), e.value()), true);         // cette copie de l'ensemble
-node.<String>addQueueListener("travail", e -> afficher(e.type(), e.value()), true);    // la file, sans rien retirer
+sessions.addEntryListener(e -> afficher(e.type(), e.key()), true);                      // this copy of the map
+node.<String>addSetListener("tags", e -> afficher(e.type(), e.value()), true);         // this copy of the set
+node.<String>addQueueListener("work", e -> afficher(e.type(), e.value()), true);       // the queue, without removing anything
 ```
 
-Chaque méthode renvoie une inscription à fermer. Une map répliquée et un ensemble annoncent ce que montre la copie du
-membre. Une fusion qui ne change rien de visible n'annonce rien. Les changements d'une file viennent de son primaire. Un écouteur lent perd des
-événements et le sait par `onLost`. Voir les garanties pour
-[une map répliquée](../docs/reference/maps.fr.md#écouter-une-map-répliquée) et pour
-[une file ou un ensemble](../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+Each method returns a registration to close. A replicated map and a set announce what the copy of the
+member shows. A merge that changes nothing visible announces nothing. The changes of a queue come from its primary. A slow
+listener loses events and learns it through `onLost`. See the guarantees for
+[a replicated map](../docs/reference/maps.md#listen-to-a-replicated-map) and for
+[a queue or a set](../docs/reference/services.md#listen-to-a-queue-or-a-set).
 
-## Files et topics
+## Queues and topics
 
 ```java
-ReliableTopic<String> actu = node.memberTopic("actu", 128);
-Registration ecoute = actu.addMessageListener("lecteur", message -> afficher(message.value()));
-actu.publishAsync("bonjour").thenAccept(sequence -> afficher("publié en " + sequence));
+ReliableTopic<String> actu = node.memberTopic("news", 128);
+Registration ecoute = actu.addMessageListener("reader", message -> afficher(message.value()));
+actu.publishAsync("hello").thenAccept(sequence -> afficher("published at " + sequence));
 ecoute.close();
 ```
 
-Le rappel s’exécute hors des threads du cluster. Avec un nom, un arrêt pendant un rappel fait revenir ce message
-chez l’écouteur suivant. Avec un numéro de séquence, la position reste dans le processus. Les erreurs, la saturation et
-la reprise après un écrasement sont décrites dans
-[Écouter un topic](../docs/reference/services.fr.md#écouter-un-topic).
+The callback runs outside the threads of the cluster. With a name, a stop during a callback makes that message come back
+to the next listener. With a sequence number, the position stays in the process. Errors, saturation and
+resuming after an overwrite are described in
+[Listen to a topic](../docs/reference/services.md#listen-to-a-topic).
 
-Les files et les topics utilisent les sauvegardes des partitions. Le client
-transmet uniquement l’opération et les éléments concernés. Le primaire
-réplique encore la valeur complète vers ses sauvegardes à chaque modification, une seule fois par lot :
-préférez `addAll`, `drainTo` et `publishAll` quand plusieurs éléments sont prêts. Voir
-[les lots, leur coût et ce qu’une réponse perdue emporte](../docs/reference/services.fr.md#lots-sur-une-file-ou-un-topic).
-Choisissez la même capacité sur tous les membres. En maintenance, les nouvelles
-écritures applicatives sont refusées. Le mode passif bloque toutes les écritures.
+Queues and topics use the backup copies of the partitions. The client
+sends only the operation and the elements concerned. The primary
+still replicates the whole value to its backups at each change, only once per batch:
+prefer `addAll`, `drainTo` and `publishAll` when several elements are ready. See
+[batches, their cost and what a lost answer takes with it](../docs/reference/services.md#batches-on-a-queue-or-a-topic).
+Choose the same capacity on all members. In maintenance, new
+application writes are refused. Passive mode blocks all writes.
 
-Les [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
-vérifient la perte d’une réponse après retrait et mesurent le trafic entre un
-membre léger et les primaires. Les [tests des lots](../legio-core/src/test/java/io/fginc/legio/sim/QueueBatchSimulationTest.java)
-comptent requêtes et octets copiés, et couvrent réponse perdue, panne du primaire et lecteurs concurrents. Les [tests de convergence](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
-couvrent pertes de messages, coupures et redémarrages. Les [tests des sessions](../legio-core/src/test/java/io/fginc/legio/sim/CounterSessionSimulationTest.java)
-déplacent une session de compteur entre des membres coupés les uns des autres. Les [tests d'expiration](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
-couvrent lectures locales, arrivée d'un membre, retour d'un membre isolé et réécriture concurrente. Les [tests des écouteurs](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)
-couvrent écritures concurrentes, coupures, expirations, écouteur lent et panne du primaire d'une file.
+The [simulations](../legio-core/src/test/java/io/fginc/legio/sim/CollectionsSimulationTest.java)
+check the loss of an answer after a removal and measure the traffic between a
+lite member and the primaries. The [batch tests](../legio-core/src/test/java/io/fginc/legio/sim/QueueBatchSimulationTest.java)
+count requests and copied bytes, and cover a lost answer, a failure of the primary and concurrent readers. The [convergence tests](../legio-core/src/test/java/io/fginc/legio/sim/ReplicasSimulationTest.java)
+cover message losses, network partitions and restarts. The [session tests](../legio-core/src/test/java/io/fginc/legio/sim/CounterSessionSimulationTest.java)
+move a counter session between members that are cut off from each other. The [expiration tests](../legio-core/src/test/java/io/fginc/legio/sim/ReplicatedMapExpirySimulationTest.java)
+cover local reads, the arrival of a member, the return of an isolated member and a concurrent rewrite. The [listener tests](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedCollectionListenerTest.java)
+cover concurrent writes, network partitions, expirations, a slow listener and a failure of the primary of a queue.
 
-## File de travail avec acquittement
+## Work queue with acknowledgment
 
-Sur un membre Java, déclarez `legio-collections` avec `implementation` et importez
-`io.fginc.legio.collections.api.DurableQueue`. Chaque producteur et consommateur ouvre
-la même file avec le même type et la même capacité. Le premier ajout fixe cette capacité.
+On a Java member, declare `legio-collections` with `implementation` and import
+`io.fginc.legio.collections.api.DurableQueue`. Each producer and consumer opens
+the same queue with the same type and the same capacity. The first addition sets this capacity.
 
 ```java
-var file = DurableQueue.<String>on(node, "factures", 32);
-var id = file.offer("commande-1"); // null si pleine
+var file = DurableQueue.<String>on(node, "invoices", 32);
+var id = file.offer("order-1"); // null if full
 
 var livraison = file.reserve(Duration.ofSeconds(30));
 if (livraison != null) {
@@ -132,47 +136,47 @@ if (livraison != null) {
 }
 ```
 
-Le message de tête compte dans la capacité et bloque la suite. Tant qu’il est réservé,
-`reserve` renvoie `null`, comme pour une file vide. Après une panne du consommateur,
-un autre peut reprendre le même message dès l'échéance. Pour réessayer tout de suite,
-appelez `release(receipt)`. La libération ou une nouvelle réservation invalide le jeton
-précédent. L’échéance seule autorise la reprise et laisse le jeton valable jusque-là.
+The message at the head counts toward the capacity and blocks those behind it. As long as it is reserved,
+`reserve` returns `null`, as for an empty queue. After a failure of the consumer,
+another one can take over the same message as soon as the reservation is due. To try again right away,
+call `release(receipt)`. The release or a new reservation invalidates the previous
+token. The deadline alone allows the takeover and leaves the token valid until then.
 
-Gardez les horloges synchronisées et prévoyez un délai supérieur au temps de traitement.
-Un arrêt après l’effet métier et avant l’acquittement peut entraîner un second traitement.
-Dédupliquez sur `livraison.id()`, stable au fil des tentatives. Une réponse perdue à
-`offer` laisse l’ajout incertain. Pour le rejouer, prévoyez aussi une clé métier unique.
+Keep the clocks synchronized and plan for a delay longer than the processing time.
+A stop after the business effect and before the acknowledgment can lead to a second processing.
+Deduplicate on `livraison.id()`, which is stable across attempts. A lost answer to
+`offer` leaves the addition uncertain. To repeat it, also plan for a unique business key.
 
-Chaque opération lit toute la file. Chaque modification remplace une entrée de map
-par comparaison sur le primaire avec `Consistency.ALL`. Réservez cet usage aux petites
-files qui tiennent dans une valeur de map. Il faut un cluster connecté et toutes
-les copies configurées disponibles, donc deux membres de données avec une sauvegarde.
-Pour continuer après une panne avec une sauvegarde, démarrez au moins trois membres.
-Une coupure réseau peut laisser une écriture partiellement appliquée.
+Each operation reads the whole queue. Each change replaces a map entry
+by comparison on the primary with `Consistency.ALL`. Keep this for small
+queues that fit in one map value. You need a connected cluster and all
+the configured copies available, so two data members with one backup copy.
+To go on after a failure with one backup copy, start at least three members.
+A network partition can leave a write partially applied.
 
-Pour retrouver les messages et les réservations après un arrêt complet, installez
-`legio-persistence` sur chaque membre de données. Conservez son identité et son répertoire
-de données puis ajoutez à son `LegioConfig.Builder` les deux réglages suivants.
-Le motif `*` ignore cette map réservée.
+To find the messages and the reservations again after a full shutdown, install
+`legio-persistence` on each data member. Keep its identity and its data
+directory, then add the following two settings to its `LegioConfig.Builder`.
+The `*` pattern ignores this reserved map.
 
 ```java
 builder.persistentMaps(DurableQueue.STORAGE)
        .persistenceSync(LegioConfig.PersistenceSync.ALWAYS);
 ```
 
-Le [test de reprise](src/test/java/io/fginc/legio/collections/DurableQueueTest.java)
-vérifie la concurrence, le redémarrage depuis le disque et la perte brutale de la JVM
-propriétaire après réservation. Il contrôle aussi la convergence d’une
-[vue filtrée](../legio-query-cache/README.md) pendant la bascule.
+The [recovery test](src/test/java/io/fginc/legio/collections/DurableQueueTest.java)
+checks concurrency, the restart from disk and the sudden loss of the owner
+JVM after a reservation. It also checks the convergence of a
+[filtered view](../legio-query-cache/README.md) during the failover.
 
 ```sh
 ./gradlew :legio-collections:test --tests '*DurableQueueTest'
 ```
 
-## Topic sans historique
+## Topic without history
 
-Pour diffuser des notifications éphémères, activez `LiveTopic.SERVICE` sur chaque membre Java
-participant. Déclarez `legio-collections` avec `implementation` pour accéder à son API.
+To broadcast transient notifications, enable `LiveTopic.SERVICE` on each participating Java
+member. Declare `legio-collections` with `implementation` to access its API.
 
 ```java
 import io.fginc.legio.LegioConfig;
@@ -193,30 +197,30 @@ try (var node = LegioNode.start(config)) {
 }
 ```
 
-- **Diffusion.** Chaque publication envoie en parallèle une requête à chaque membre visible
-  et disponible qui annonce le service, y compris le membre local. Le coût augmente avec le
-  nombre de participants, même en l’absence d’abonné. Le nom suit les règles d’une map
-  avec un maximum de 120 unités UTF-16. Utilisez des sérialiseurs compatibles.
-- **Confirmation et ordre.** `publish` attend les réponses ou les délais d’appel.
-  `acknowledged()` compte les membres qui ont traité la demande, y compris ceux sans abonné.
-  Les rappels sont asynchrones. Un destinataire ordonne les messages à leur arrivée.
-  Si l’appelant attend la confirmation de ce membre avant chaque nouvel envoi, celui-ci
-  conserve leur ordre. Les envois concurrents peuvent arriver dans des ordres différents.
-- **Pertes.** Un abonné reçoit les demandes traitées localement depuis son inscription.
-  Une coupure, la maintenance ou une vue incomplète du cluster peuvent masquer des messages.
-  Ces pertes réseau sont indétectables par l’abonné. Une réponse manquante laisse la livraison
-  incertaine. Le service ne réessaie jamais. Après un redémarrage, abonnez-vous de nouveau.
-  Les publications survenues pendant une absence ne sont pas rejouées.
-- **Abonné lent.** Chaque inscription a sa file et un seul rappel en cours.
-  La file contient par défaut 1 024 messages en attente, réglable de 1 à 10 000, avec un
-  seuil d’environ 64 Mio. Une fois pleine, elle refuse les arrivées suivantes jusqu'à
-  épuisement des éléments en attente, puis appelle `onLost(position, nombre)`.
-  Un message impossible à décoder déclenche aussi `onLost`.
-  La séquence démarre à zéro par inscription et compte les arrivées locales, pertes comprises.
-  Elle sert au diagnostic. Une exception du rappel est journalisée et le traitement continue.
-- **Fermeture.** `Registration.close()` est idempotent. Il écarte les messages en attente
-  et laisse finir le rappel en cours. L’arrêt du membre ferme ses inscriptions locales.
+- **Broadcast.** Each publication sends a request in parallel to each visible
+  and available member that announces the service, the local member included. The cost grows with the
+  number of participants, even without a subscriber. The name follows the rules of a map,
+  with a maximum of 120 UTF-16 units. Use compatible serializers.
+- **Confirmation and order.** `publish` waits for the answers or the call timeouts.
+  `acknowledged()` counts the members that processed the request, including those without a subscriber.
+  Callbacks are asynchronous. A recipient orders the messages as they arrive.
+  If the caller waits for the confirmation of that member before each new send, the member
+  keeps their order. Concurrent sends can arrive in different orders.
+- **Losses.** A subscriber receives the requests processed locally since its registration.
+  A network partition, maintenance or an incomplete view of the cluster can hide messages.
+  The subscriber cannot detect these network losses. A missing answer leaves the delivery
+  uncertain. The service never retries. After a restart, subscribe again.
+  Publications that took place during an absence are not replayed.
+- **Slow subscriber.** Each registration has its own queue and a single callback in progress.
+  The queue holds 1,024 waiting messages by default, adjustable from 1 to 10,000, with a
+  threshold of about 64 MiB. Once full, it refuses further arrivals until
+  the waiting elements are used up, then calls `onLost(position, count)`.
+  A message that cannot be decoded also triggers `onLost`.
+  The sequence starts at zero for each registration and counts the local arrivals, losses included.
+  It is meant for diagnosis. An exception in the callback is logged and the processing goes on.
+- **Close.** `Registration.close()` is idempotent. It discards the waiting messages
+  and lets the callback in progress finish. The shutdown of the member closes its local registrations.
 
-Le topic fiable `memberTopic` reste indépendant, même si les noms coïncident. Utilisez-le pour la
-relecture par curseur. Depuis Nuntius, `topic` donne accès à ce journal fiable. La diffusion
-`LiveTopic` est réservée aux membres Java et ne propose aucune route HTTP.
+The reliable topic `memberTopic` stays independent, even if the names are the same. Use it to read
+again with a cursor. From Nuntius, `topic` gives access to this reliable log. The `LiveTopic`
+broadcast is reserved for Java members and offers no HTTP route.

@@ -1,9 +1,13 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-batch
 
-Ajoutez `io.fginc.legio:legio-batch` à la même version que Legio sur l’appelant et les
-exécuteurs. Activez le [service de calcul](../legio-compute/README.md) sur les membres
-qui exécutent les paquets. La fonction et ses captures doivent être disponibles et autorisées sur chaque
-membre. Pour du code applicatif, préférez une classe nommée comme celle-ci.
+[Français](README.fr.md)
+
+Add `io.fginc.legio:legio-batch` at the same version as Legio on the caller and the
+executors. Turn on the [compute service](../legio-compute/README.md) on the members
+that run the packets. The function and its captures must be available and allowed on each
+member. For application code, prefer a named class like this one.
 
 ```java
 package example;
@@ -18,15 +22,15 @@ public record Square() implements Batch.Function<Long> {
 }
 ```
 
-Si le filtre Java est actif, déclarez précisément
-`javaSerializationAllow("example.Square")` sur le constructeur de configuration
-de chaque membre. Avec une lambda, autoriser uniquement la classe englobante
-peut laisser la classe générée hors de la liste des autorisations.
+If the Java filter is active, declare precisely
+`javaSerializationAllow("example.Square")` on the configuration builder
+of each member. With a lambda, allowing only the enclosing class
+can leave the generated class out of the allowlist.
 
 ```java
 import io.fginc.legio.batch.Batch;
 
-// Dans une méthode qui déclare InterruptedException et ExecutionException
+// In a method that declares InterruptedException and ExecutionException
 var batch = new Batch<Long>(10, 110, new example.Square());
 batch.run(node.executor(), result -> {
     switch (result) {
@@ -36,72 +40,72 @@ batch.run(node.executor(), result -> {
 });
 ```
 
-La plage contient ici les 100 indices de 10 à 109. Les bornes doivent vérifier
-`0 <= début < fin`. Le membre reçoit une copie de la fonction par paquet de
-64 indices au plus. Les captures doivent être sérialisables. Utilisez des données
-immuables et une graine dérivée de l’indice pour retrouver le résultat séquentiel :
-`new SplittableRandom(graine.forIndex(indice))`, où `graine` est un `SimulationSeed`.
-Deux simulations de graines voisines, 1 et 2 par exemple, donnent des tirages sans rapport.
-Un départ de membre peut provoquer un rejeu du paquet. Évitez les effets de bord.
+Here the range contains the 100 indexes from 10 to 109. The bounds must satisfy
+`0 <= start < end`. The member receives one copy of the function per packet of
+at most 64 indexes. The captures must be serializable. Use immutable
+data and a seed derived from the index to get the sequential result:
+`new SplittableRandom(seed.forIndex(index))`, where `seed` is a `SimulationSeed`.
+Two simulations with neighboring seeds, 1 and 2 for example, give unrelated draws.
+The departure of a member can cause the packet to be replayed. Avoid side effects.
 
-La surcharge avec `node.executor()` est bloquante. Elle remet les résultats au consommateur dans l’ordre des indices
-avant de soumettre le paquet suivant. La mémoire dépend de la taille d’un paquet
-et des données conservées par le consommateur. Chaque réponse doit tenir dans
-la limite de message du cluster.
+The overload with `node.executor()` blocks. It hands the results to the consumer in index order
+before it submits the next packet. The memory depends on the size of a packet
+and on the data that the consumer keeps. Each response must fit within
+the message limit of the cluster.
 
-Une valeur nulle est un succès. Une exception métier produit une erreur à son indice
-et le calcul continue. Le message de l’exception est transmis à l’appelant, évitez
-d’y inclure des secrets. Une erreur de transport ou de sérialisation peut interrompre
-tout le lot. Une exception du consommateur arrête la lecture.
+A null value is a success. A business exception produces an error at its index
+and the computation continues. The exception message is sent to the caller, so avoid
+putting secrets in it. A transport or serialization error can interrupt
+the whole batch. An exception from the consumer stops the reading.
 
-Pour annuler, interrompez le thread appelant, par exemple avec `Future.cancel(true)`
-sur une tâche soumise à un `ExecutorService`. L’appelant demande l’annulation du
-paquet actif. Les calculs longs doivent respecter les interruptions. Les résultats
-déjà remis restent acquis. Il n’y a pas de reprise durable après perte de session.
+To cancel, interrupt the calling thread, for example with `Future.cancel(true)`
+on a task submitted to an `ExecutorService`. The caller asks for the cancellation of the
+active packet. Long computations must honor interruptions. Results
+already handed over stay valid. There is no durable resumption after the session is lost.
 
-## Distribution adaptative
+## Adaptive distribution
 
-Sur des membres équipés de la même version de `legio-compute`, passez le nœud
-et les crédits à la surcharge adaptative de `run`.
+On members that have the same version of `legio-compute`, pass the node
+and the credits to the adaptive overload of `run`.
 
 ```java
 var credits = new Batch.Credits(4, 3L * 1024 * 1024, 512 * 1024);
 var batch = new Batch<Long>(0, 1_000_000, new example.Square());
 batch.run(node, credits, result -> {
-    // Traiter chaque résultat à mesure de sa livraison, dans l’ordre des indices.
+    // Process each result as it is delivered, in index order.
 });
 ```
 
-Dans cet exemple, chaque appel accepte au plus 4 paquets en attente et 3 Mio
-de charge utile. Un paquet réserve la taille de sa requête sérialisée et 512 Kio
-pour sa réponse. Les deux crédits restent réservés jusqu’à la consommation du
-dernier résultat du paquet, même si sa réponse est arrivée en avance. La limite
-exclut les en-têtes réseau, les allocations temporaires de sérialisation et les
-objets décodés. Elle ne s’applique pas aux autres appels. Une requête trop
-volumineuse est refusée avant envoi. Le membre rejette une réponse dépassant
-sa réservation avant de la transmettre. Dans ces deux cas, le lot s’arrête.
-Dimensionnez la réservation pour les sorties les plus grandes, erreurs comprises.
+In this example, each call accepts at most 4 pending packets and 3 MiB
+of payload. A packet reserves the size of its serialized request and 512 KiB
+for its response. Both credits stay reserved until the last result of the packet
+is consumed, even if its response arrived early. The limit
+excludes the network headers, the temporary serialization allocations and the
+decoded objects. It does not apply to the other calls. A request that is too
+large is refused before it is sent. The member rejects a response that exceeds
+its reservation before transmitting it. In both cases, the batch stops.
+Size the reservation for the largest outputs, errors included.
 
-Le lot utilise les exécuteurs annoncés au démarrage. Chacun traite un seul
-paquet de ce lot à la fois. Avant chaque affectation, le coordinateur vérifie
-qu’un créneau est libre et que le [quota](../docs/guides/compute.fr.md#partager-les-créneaux-entre-applications)
-de l’application n’est pas atteint. Cette indication instantanée peut changer si un autre
-appel soumet du travail entre la vérification et l’envoi. Un membre saturé
-est réévalué après une réponse ou après 25 ms si des crédits restent disponibles.
-Si tous sont occupés, le lot attend. Il reste annulable par interruption.
+The batch uses the executors announced at startup. Each one processes a single
+packet of this batch at a time. Before each assignment, the coordinator checks
+that a slot is free and that the [quota](../docs/guides/compute.md#share-the-slots-between-applications)
+of the application is not reached. This instantaneous indication can change if another
+call submits work between the check and the send. A saturated member
+is evaluated again after a response, or after 25 ms if credits are still available.
+If all of them are busy, the batch waits. You can still cancel it by interruption.
 
-Chaque membre commence avec huit indices au maximum. Une moyenne mobile du
-temps aller-retour par indice vise 250 ms par paquet. La taille tient aussi
-compte du volume de la réponse précédente. Elle peut au plus doubler à chaque
-étape et reste comprise entre 1 et 4 096 indices. Un départ de membre ou une
-erreur de communication interrompt ce mode ciblé et entraîne une demande
-d’annulation des autres paquets. Les résultats déjà consommés restent acquis.
+Each member starts with at most eight indexes. A moving average of the
+round-trip time per index aims at 250 ms per packet. The size also takes into
+account the volume of the previous response. It can at most double at each
+step and stays between 1 and 4,096 indexes. The departure of a member or a
+communication error interrupts this targeted mode and triggers a request
+to cancel the other packets. The results already consumed stay valid.
 
-### Placer les paquets près des données
+### Place the packets close to the data
 
-Si les données sont réparties en plages, indiquez le membre préféré pour
-chacune. Ici, chaque bloc de 1 000 indices se trouve sur un membre, à tour de rôle.
-`owners` est une liste de `Member` connue de l’application.
+If the data is spread in ranges, give the preferred member for
+each one. Here, each block of 1,000 indexes is on one member, in turn.
+`owners` is a list of `Member` that the application knows.
 
 ```java
 java.util.function.LongFunction<Batch.Placement> placement = index -> {
@@ -110,36 +114,35 @@ java.util.function.LongFunction<Batch.Placement> placement = index -> {
     return new Batch.Placement(owner, (block + 1) * 1_000);
 };
 batch.run(node, credits, placement, result -> {
-    // Consommer les résultats dans l’ordre des indices.
+    // Consume the results in index order.
 });
 ```
 
-Le coordinateur appelle la fonction de placement une fois au début de chaque
-plage, quelques plages avant d’en livrer les résultats. Elle reste sur l’appelant et peut consulter un catalogue local. La borne
-exclusive doit dépasser l’indice demandé. Le dernier paquet s’arrête au plus
-tard à la fin du lot. Pour lire par pages, utilisez
+The coordinator calls the placement function once at the start of each range, a few ranges before it delivers the
+results of that range. The function stays on the caller and can look up a local catalog. The exclusive bound must be
+greater than the requested index. The last packet stops at the end of the batch at the latest. To read by pages, use
 `batch.cursor(node, credits, 1000, placement)`.
 
-Un membre libre prend la prochaine plage qui lui revient, puis une plage d’un
-membre ayant le même nom d’hôte annoncé. À défaut, il aide à finir la première
-plage en cours, même si ses données sont ailleurs. Aucun paquet en vol n’est dupliqué. Tous les exécuteurs
-doivent donc pouvoir accéder aux données. Sans indication de placement,
-l’ordre habituel des exécuteurs disponibles est conservé.
+A free member takes the next range that belongs to it, then a range of a
+member that announces the same host name. Failing that, it helps finish the first
+range in progress, even if its data is elsewhere. No packet in flight is duplicated. All the executors
+must therefore be able to access the data. Without a placement hint,
+the usual order of the available executors is kept.
 
-Les résultats sont livrés dans l’ordre des indices. Un paquet calculé en avance
-garde donc ses crédits jusqu’à son tour, et le lot n’avance pas plus loin que ses
-crédits. Prévoyez plus de paquets que de membres et des plages courtes, de l’ordre
-de quelques paquets. Avec une très longue plage par membre, la plupart des paquets
-sont calculés loin de leurs données. Mesure avec 1 ms par indice et 16 paquets de crédit :
+The results are delivered in index order. A packet computed early
+therefore keeps its credits until its turn, and the batch does not move further ahead than its
+credits. Plan more packets than members, and short ranges of
+a few packets each. With one very long range per member, most of the packets
+are computed far from their data. Measured with 1 ms per index and 16 packets of credit:
 
-| Indices par plage | Près des données, 2 membres | Près des données, 4 membres |
+| Indexes per range | Close to the data, 2 members | Close to the data, 4 members |
 |---|---|---|
-| 50 | 100 % | 99 % |
-| 250 | 99 % | 97 % |
-| 1 000 | 99 % | 89 % |
-| 16 000 / nombre de membres | 62 % | 37 % |
+| 50 | 100% | 99% |
+| 250 | 99% | 97% |
+| 1,000 | 99% | 89% |
+| 16,000 / number of members | 62% | 37% |
 
-## Lire les résultats par pages
+## Read the results by pages
 
 ```java
 var batch = new Batch<Long>(0, 1_000_000, new example.Square());
@@ -147,51 +150,51 @@ var credits = new Batch.Credits(4, 3L * 1024 * 1024, 512 * 1024);
 try (var cursor = batch.cursor(node, credits, 1000)) {
     System.out.println(cursor.jobId());
     for (var page = cursor.nextPage(); !page.isEmpty(); page = cursor.nextPage()) {
-        cursor.estimatedRemaining().ifPresent(d -> System.out.println("Temps de lecture restant ≈ " + d));
+        cursor.estimatedRemaining().ifPresent(d -> System.out.println("Remaining read time ≈ " + d));
         for (var result : page) {
-            // Traiter chaque valeur ou erreur avant de passer à la suite.
+            // Process each value or error before moving on.
         }
     }
-    System.out.printf("%d indices livrés, %d erreurs%n", cursor.delivered(), cursor.errors());
+    System.out.printf("%d indexes delivered, %d errors%n", cursor.delivered(), cursor.errors());
 }
 ```
 
-`estimatedRemaining()` estime la durée des prochains appels à `nextPage()`, hors pauses
-du lecteur. Elle multiplie les indices restants par le débit observé depuis la première
-page : le temps passé dans `nextPage()` divisé par les indices livrés. Les pages servies
-depuis la mémoire et celles qui attendent un paquet se compensent, quelle que soit la
-taille des pages. Pour un lot régulier, elle reste à moins de 15 % du temps réel après
-le premier dixième du lot. Un changement de rythme en cours de lot ne se reflète que
-progressivement. Elle est absente avant la première mesure ou après une fermeture
-anticipée, et vaut zéro une fois tous les résultats livrés.
+`estimatedRemaining()` estimates the duration of the next calls to `nextPage()`, without the pauses
+of the reader. It multiplies the remaining indexes by the throughput observed since the first
+page: the time spent in `nextPage()` divided by the indexes delivered. The pages served
+from memory and those that wait for a packet offset each other, whatever the
+page size. For a regular batch, the estimate stays within 15% of the real time after
+the first tenth of the batch. A change of pace during the batch shows only
+gradually. The estimate is absent before the first measurement or after an early
+close, and is zero once all the results are delivered.
 
-Le premier appel à `nextPage()` lance le calcul. Un seul thread lit le curseur.
-Chaque page immuable contient de 1 à 65 536 résultats selon la taille choisie.
-Seule la dernière peut être plus courte. Une page vide signale la fin.
-Les compteurs du curseur portent sur les pages rendues. Une erreur de transport
-ferme le curseur sans livrer la page incomplète. Pour une sortie anticipée,
-fermez le curseur. Pour interrompre une lecture bloquée, interrompez son thread.
+The first call to `nextPage()` starts the computation. A single thread reads the cursor.
+Each immutable page contains 1 to 65,536 results, depending on the size you choose.
+Only the last one can be shorter. An empty page marks the end.
+The counters of the cursor cover the pages returned. A transport error
+closes the cursor without delivering the incomplete page. To leave early,
+close the cursor. To interrupt a blocked read, interrupt its thread.
 
-Le curseur décode un paquet à la fois et garde les crédits du paquet entamé.
-Entre deux lectures, seuls les paquets déjà soumis peuvent finir. La taille
-des pages limite le nombre d’objets en plus du budget des paquets sérialisés.
-Ne conservez pas les anciennes pages si vous souhaitez borner la mémoire.
+The cursor decodes one packet at a time and keeps the credits of the packet it has started.
+Between two reads, only the packets already submitted can finish. The page
+size limits the number of objects, on top of the budget of the serialized packets.
+Do not keep the old pages if you want to bound the memory.
 
-Dans **Observatory → Tâches**, sélectionnez le lot correspondant à `jobId()`.
-Chaque membre indique les indices traités, les erreurs par index et le débit moyen
-en indices par seconde de calcul, sérialisation comprise. Ces mesures portent sur
-les paquets terminés sur le membre, qui peuvent précéder la lecture par le client.
-Un échec de paquet apparaît dans les tâches. Chaque membre conserve au plus
-64 lots pendant dix minutes après le dernier paquet comptabilisé.
+In **Observatory → Tâches** (Observatory → Tasks), select the batch that matches `jobId()`.
+Each member shows the indexes processed, the errors per index and the average throughput
+in indexes per second of computation, serialization included. These measurements cover
+the packets finished on the member, which can be ahead of what the client has read.
+A packet failure appears in the tasks. Each member keeps at most
+64 batches for ten minutes after the last packet counted.
 
-Lancez `./gradlew demo -Pdemo=batch-monte-carlo` pour comparer un million de points
-sur deux membres avec la référence séquentielle. La graine dépend de l’indice,
-donc les frontières des pages et des paquets ne changent pas le résultat.
+Run `./gradlew demo -Pdemo=batch-monte-carlo` to compare one million points
+on two members with the sequential reference. The seed depends on the index,
+so the boundaries of the pages and the packets do not change the result.
 
-## Réduire les résultats dans un ordre reproductible
+## Reduce the results in a reproducible order
 
-Pour un `Batch<Double>` nommé `tirages`, choisissez une seule des opérations suivantes.
-Chaque appel exécute le lot.
+For a `Batch<Double>` named `tirages`, choose only one of the following operations.
+Each call runs the batch.
 
 ```java
 import io.fginc.legio.batch.BatchReduction;
@@ -201,21 +204,21 @@ long positifs = BatchReduction.fold(tirages, node, credits, 0L,
         (nombre, valeur) -> valeur > 0 ? nombre + 1 : nombre);
 ```
 
-Le coordinateur applique la fonction de réduction dans l’ordre croissant des indices.
-Avec des entrées et une fonction déterministes, changer le nombre de membres ou la taille
-des paquets ne change donc pas le résultat. Un indice en échec interrompt la réduction
-avec une `IllegalStateException` qui indique cet indice.
+The coordinator applies the reduction function in increasing index order.
+With deterministic inputs and a deterministic function, changing the number of members or the size
+of the packets therefore does not change the result. A failed index interrupts the reduction
+with an `IllegalStateException` that gives this index.
 
-Pour conserver les petites contributions malgré des valeurs de signes opposés, `sum`
-additionne exactement les valeurs binaires avec `BigDecimal` et arrondit une seule fois
-vers `double`. Ce calcul coûte plus cher qu’une addition directe. Il refuse les valeurs
-nulles ou non finies et signale tout dépassement final par une `ArithmeticException`.
-L’application choisit la tolérance de comparaison avec sa référence.
+To keep the small contributions in spite of values of opposite signs, `sum`
+adds the binary values exactly with `BigDecimal` and rounds only once
+to `double`. This computation costs more than a direct addition. It refuses null
+or non-finite values and reports any final overflow with an `ArithmeticException`.
+The application chooses the tolerance for the comparison with its reference.
 
-## Enchaîner deux phases
+## Chain two phases
 
-`PhaseBarrier` lance la phase suivante une seule fois, quand toutes les valeurs de la phase en cours
-sont enregistrées. Branchez la suite, puis lancez le lot avec `run`.
+`PhaseBarrier` starts the next phase only once, when all the values of the current phase
+are recorded. Connect the continuation, then start the batch with `run`.
 
 ```java
 import io.fginc.legio.batch.PhaseBarrier;
@@ -227,20 +230,20 @@ phase.run(new Batch<>(0, 100_000, new example.Square()), node, credits,
         valeur -> carres.put(valeur.index(), valeur.value()));
 ```
 
-`run` est bloquant et enregistre les valeurs dans l’ordre des indices. Un indice en échec, un membre
-perdu, une interruption ou une exception de l’enregistrement termine la phase en erreur : la suite ne
-démarre pas et `suite` reçoit la cause. Une phase peut réunir plusieurs lots lancés en parallèle,
-chacun sur ses indices. Si l’un échoue, les autres s’arrêtent à leur prochain résultat.
+`run` blocks and records the values in index order. A failed index, a lost
+member, an interruption or an exception while recording ends the phase in error: the continuation does
+not start and `suite` receives the cause. A phase can combine several batches started in parallel,
+each on its own indexes. If one fails, the others stop at their next result.
 
-Avec un curseur, passez chaque résultat enregistré à `phase.accept(résultat)`, qui reconnaît les
-erreurs, et appelez `phase.fail(erreur)` si la lecture lève une exception. La barrière vit dans la
-mémoire du coordinateur : elle ne survit pas à son arrêt.
+With a cursor, pass each recorded result to `phase.accept(result)`, which recognizes the
+errors, and call `phase.fail(error)` if the read throws an exception. The barrier lives in the
+memory of the coordinator: it does not survive its shutdown.
 
-## Détacher un lot
+## Detach a batch
 
-Sur un membre qui dispose du service de calcul, préparez un identifiant et une
-map dédiée, vide, sans expiration ni éviction. Conservez ces deux noms avant
-l’appel, y compris si vous perdez la réponse.
+On a member that has the compute service, prepare an identifier and a
+dedicated map, empty, without expiration or eviction. Keep these two names before
+the call, including for the case where you lose the response.
 
 ```java
 var credits = new Batch.Credits(2, 1_000_000, 100_000);
@@ -251,15 +254,15 @@ var job = new Batch<Long>(10, 110, new example.Square())
 var receipt = node.jobs().submitDetached("carres-42", job);
 ```
 
-Après réception, le client peut quitter le cluster. Une nouvelle soumission
-identique renvoie la même empreinte et la date d’acceptation initiale avec
-`created() == false`. Elle ne donne aucun droit supplémentaire. Le registre de
-`ClusterJobs` compare les bornes, la fonction et ses captures sérialisées, les
-crédits, la map, la rétention et les droits triés par rôle. Toute différence
-déclenche `JobRefusedException` avec le motif `CONFLICT` tant que le job existe.
-Préférez une fonction nommée, immuable, dont la sérialisation est reproductible.
+Once the client has the receipt, it can leave the cluster. A new identical
+submission returns the same fingerprint and the initial acceptance date with
+`created() == false`. It gives no additional right. The `ClusterJobs`
+registry compares the bounds, the function and its serialized captures, the
+credits, the map, the retention and the rights sorted by role. Any difference
+triggers `JobRefusedException` with the reason `CONFLICT` as long as the job exists.
+Prefer a named, immutable function whose serialization is reproducible.
 
-Sur le membre autorisé, une fois le job réussi, lisez les lignes par indice absolu.
+On the authorized member, once the job has succeeded, read the rows by absolute index.
 
 ```java
 var jobs = node.jobs();
@@ -270,34 +273,34 @@ if (jobs.status("carres-42").state() == io.fginc.legio.ClusterJobs.State.SUCCEED
 }
 ```
 
-Le coordinateur exécute lui-même un paquet si tous les créneaux sont occupés
-et qu’il n’a aucun paquet en vol. Un rejeu peut recalculer les mêmes indices.
-Les crédits bornent les paquets en vol. La map conserve une ligne par indice,
-erreurs comprises. Prévoyez la mémoire correspondante sur le cluster.
-Les droits du job protègent la référence publiée. L’application doit protéger
-la map séparément, ne jamais la partager entre lots et nettoyer les lignes après
-usage, y compris en cas d’échec ou d’annulation. Le retrait du job ne les efface
-pas. La perte de toutes les copies en mémoire reste hors garantie.
+The coordinator runs a packet itself if all the slots are busy
+and it has no packet in flight. A replay can compute the same indexes again.
+The credits bound the packets in flight. The map keeps one row per index,
+errors included. Plan the matching memory on the cluster.
+The rights of the job protect the published reference. The application must protect
+the map separately, never share it between batches and clean up the rows after
+use, including after a failure or a cancellation. Removing the job does not delete
+them. The loss of all the in-memory copies is not covered by the guarantee.
 
-## Reprendre un lot sur un autre coordinateur
+## Resume a batch on another coordinator
 
-Pour une reprise à chaud, configurez les mêmes [votants fixes](../legio-coordination/README.md)
-sur tous les membres et activez le service sur tous les coordinateurs potentiels.
+To resume while the cluster is running, configure the same [fixed voters](../legio-coordination/README.md)
+on all the members and turn on the service on all the potential coordinators.
 
 ```java
 builder.nodeId("A").cpVoters("A", "B", "C").service(Batch.COORDINATION);
 ```
 
-Sur `legio-server`, `LEGIO_CP_VOTERS` règle les votants et active le service.
+On `legio-server`, `LEGIO_CP_VOTERS` sets the voters and turns on the service.
 
 ```sh
 LEGIO_NODE_ID=A LEGIO_CP_VOTERS=A,B,C java -jar legio-server.jar
 ```
 
-La classe calculée et ses dépendances doivent aussi se trouver sur chaque serveur.
+The computed class and its dependencies must also be on each server.
 
-Utilisez deux maps distinctes et réservées à ce lot, répliquées, sans éviction ni
-expiration. L’application contrôle leur accès et leur nettoyage.
+Use two separate maps reserved for this batch, replicated, without eviction or
+expiration. The application controls their access and their cleanup.
 
 ```java
 var batch = new Batch<Long>(10, 100_000, new example.Square());
@@ -306,45 +309,42 @@ var job = batch.coordinated(credits, "calcul-42", "pages-42").readableBy("B");
 var receipt = node.jobs().submitDetached("simulation-42", job);
 ```
 
-La première étape de ClusterJobs fixe une identité par exécution. La seconde
-acquiert un mandat dans le registre du service. Chaque segment contient au plus
-256 résultats, moins si leur taille dépasse 4 Mio. Le coordinateur l’écrit d’un seul bloc,
-désigné par son empreinte SHA-256, qui couvre aussi celle du segment précédent. Il attend la
-confirmation du quorum de données, puis publie. Le registre Raft ne conserve
-que l’empreinte du dernier segment, le prochain indice et l’identité de tentative.
-Une décision compare le mandat et la révision. Si la réponse se perd, le
-coordinateur relit la décision avant de poursuivre.
+The first step of ClusterJobs sets one identity per run. The second one
+acquires a mandate in the registry of the service. Each segment contains at most
+256 results, fewer if their size exceeds 4 MiB. The coordinator writes it as a single block,
+named by its SHA-256 digest, which also covers the digest of the previous segment. It waits for the
+confirmation of the data quorum, then publishes. The Raft registry keeps
+only the digest of the last segment, the next index and the attempt identity.
+A decision compares the mandate and the revision. If the response is lost, the
+coordinator rereads the decision before it goes on.
 
-Après réattribution par ClusterJobs, le nouveau coordinateur reprend au premier
-indice non validé. Deux tentatives simultanées peuvent calculer les mêmes indices, mais
-une seule peut publier. L’autre laisse au plus des segments que rien ne désigne. Le lot les efface
-à sa réussite.
-Si un membre part avec un paquet, le lot recalcule la plage non validée sur les membres restants. Après
-dix tentatives de suite sans nouveau segment, il s’arrête : la fonction fait peut-être tomber les
-membres qui l’exécutent.
-Seuls les segments de la chaîne validée alimentent la map de sortie, après la
-dernière décision, après contrôle de leur empreinte. Cette copie est rejouable. Lisez la sortie après le statut
-`SUCCEEDED`. La soumission `detached` reste disponible sans votants fixes.
+After a reassignment by ClusterJobs, the new coordinator resumes at the first unvalidated index. Two simultaneous
+attempts can compute the same indexes, but only one can publish. The other leaves at most some segments that nothing
+points to. The batch deletes them when it succeeds. If a member leaves with a packet, the batch recomputes the
+unvalidated range on the remaining members. After ten attempts in a row without a new segment, it stops: the
+function may be bringing down the members that run it. Only the segments of the validated chain feed the output map,
+after the last decision, once their digest is checked. This copy can be replayed. Read the output after the status
+is `SUCCEEDED`. The `detached` submission is still available without fixed voters.
 
-Sans majorité Raft, aucune nouvelle racine ne peut être validée. Un segment
-déjà lancé peut encore être écrit sans être publié. Si une copie manque, le lot attend
-son retour et un avertissement le signale chaque minute dans les logs. Un segment perdu
-ou altéré arrête le lot en le nommant.
-Prévoyez la place pour les deux copies et les tentatives abandonnées. Videz
-la map intermédiaire une fois le job terminé.
-Un lot soumis par `Batch.coordinated` ne reprend pas après l’arrêt de tout le cluster.
-Pour garder la décision, le code et les entrées sur disque, voyez la section suivante.
+Without a Raft majority, no new root can be validated. A segment
+already started can still be written without being published. If a copy is missing, the batch waits for
+its return, and a warning reports it every minute in the logs. A lost
+or altered segment stops the batch and names that segment.
+Plan room for both copies and for the abandoned attempts. Empty
+the intermediate map once the job is finished.
+A batch submitted with `Batch.coordinated` does not resume after the whole cluster stops.
+To keep the decision, the code and the inputs on disk, see the next section.
 
-## Figer le code et les entrées
+## Freeze the code and the inputs
 
-Un lot durable ne dépend plus des classes installées sur les membres ni du contenu
-actuel de vos maps. `DurableBatches` copie d’abord les JAR et les maps lues, puis
-accepte le lot. Le reçu est donné quand la décision est sur le disque d’une majorité
-de votants.
+A durable batch no longer depends on the classes installed on the members or on the current
+content of your maps. `DurableBatches` first copies the JARs and the maps it reads, then
+accepts the batch. You get the receipt when the decision is on the disk of a majority
+of voters.
 
-Configurez chaque membre de données et chaque votant de la même façon, avec
-[`legio-persistence`](../legio-persistence/README.md). Un membre *lite* qui exécute des
-calculs sans voter active seulement `Batch.COORDINATION`.
+Configure each data member and each voter in the same way, with
+[`legio-persistence`](../legio-persistence/README.md). A *lite* member that runs
+computations without voting turns on only `Batch.COORDINATION`.
 
 ```java
 builder.nodeId("A").cpVoters("A", "B", "C")
@@ -354,17 +354,17 @@ builder.nodeId("A").cpVoters("A", "B", "C")
         .topology(Topology.of("", "machine-1"));
 ```
 
-Donnez à chaque votant le nom de sa machine, avec `topology` ou `LEGIO_HOST`. Pour un essai
-sur un seul poste, déclarez trois noms. Cet essai ne protège pas d’une panne du poste.
+Give each voter the name of its machine, with `topology` or `LEGIO_HOST`. For a trial
+on a single computer, declare three names. This trial does not protect against a failure of the computer.
 
-La fonction reçoit les copies en second paramètre.
+The function receives the copies as its second parameter.
 
 ```java
 public record Scenario(long graine) implements DurableBatch.Function<Long> {
     @Override
     public Long apply(long index, DurableBatch.Sources sources) {
         var positions = sources.<String, Position>map("positions");
-        // Calculer à partir de l’indice, de la graine et des positions figées.
+        // Compute from the index, the seed and the frozen positions.
         return positions.get("p1").montant() * (graine + index);
     }
 }
@@ -381,63 +381,63 @@ var cloture = new DurableBatch<>(0, 100_000, new Scenario(42), code, credits, "r
 var receipt = batches.submit("cloture-2026-12-24", cloture);
 ```
 
-`node.jobs()` donne ensuite l’état et le résultat, comme pour un lot coordonné.
-`batches.snapshot("positions/2026-12-24")` retrouve une copie depuis un autre membre.
+`node.jobs()` then gives the state and the result, as for a coordinated batch.
+`batches.snapshot("positions/2026-12-24")` finds a copy again from another member.
 
-| Élément | Ce qui est figé |
+| Item | What is frozen |
 |---|---|
-| Code | Classes, ressources et `META-INF/services` des JAR, 64 Mio au plus une fois décompressés. Fournissez aussi les dépendances, sans Legio. |
-| Paramètres | La fonction et ses captures, copiées à la soumission. |
-| Entrées | Une copie nommée de chaque map lue. Un nom désigne toujours les mêmes données. |
-| Formats | Les types enregistrés, les `TypeSerializer` présents dans les JAR et le réglage de sérialisation Java. |
+| Code | Classes, resources and `META-INF/services` of the JARs, 64 MiB at most once uncompressed. Also provide the dependencies, without Legio. |
+| Parameters | The function and its captures, copied at submission. |
+| Inputs | A named copy of each map read. A name always refers to the same data. |
+| Formats | The registered types, the `TypeSerializer` classes present in the JARs and the Java serialization setting. |
 
-Le code figé voit le JDK, les API de Legio et ses propres JAR, rien d’autre. Une classe
-oubliée est nommée dans l’erreur, même si le membre en possède une version.
-Arrêtez les écritures dans la map pendant `freeze`. La date et l’auteur de chaque entrée sont
-comparés avant et après la copie : toute écriture entraîne un refus, même si elle remet la même
-valeur. Une map vide ou chiffrée est refusée aussi.
+The frozen code sees the JDK, the Legio APIs and its own JARs, nothing else. A forgotten
+class is named in the error, even if the member has a version of it.
+Stop the writes to the map during `freeze`. The date and the author of each entry are
+compared before and after the copy: any write causes a refusal, even if it puts the same
+value back. An empty or encrypted map is refused too.
 
-**Refus avant acceptation.** `freeze`, `freezeCode` et `submit` interrogent chaque
-membre. Un votant absent, une map non persistante, `persistenceSync` différent de
-`ALWAYS`, `backupCount` à 0, une expiration, une éviction, un chiffrement ou un
-`MapStore` entraînent un refus qui nomme le membre et la cause. Il en va de même d’une machine
-non déclarée, de deux votants sur la même machine et d’un membre dont la version de Legio ou
-la version majeure de Java diffère de celle du membre qui soumet. `submit` relit aussi
-toutes les entrées copiées avec les classes figées. Legio se fie aux noms de machine déclarés.
+**Refusal before acceptance.** `freeze`, `freezeCode` and `submit` query each
+member. An absent voter, a map that is not persistent, `persistenceSync` other than
+`ALWAYS`, `backupCount` at 0, an expiration, an eviction, encryption or a
+`MapStore` cause a refusal that names the member and the cause. The same goes for an undeclared
+machine, for two voters on the same machine, and for a member whose version of Legio or
+major version of Java differs from that of the member that submits. `submit` also rereads
+all the copied entries with the frozen classes. Legio trusts the declared machine names.
 
-**Avant chaque publication.** Un segment n’est publié qu’une fois sur le disque de deux membres.
-Un membre qui redémarre pendant le lot est de nouveau interrogé avant la publication suivante.
-S’il ne garde plus ses données sur disque, le lot s’arrête en le nommant. Rétablissez sa
-configuration, retirez le job et renvoyez la même demande.
+**Before each publication.** A segment is published only once it is on the disk of two members.
+A member that restarts during the batch is queried again before the next publication.
+If it no longer keeps its data on disk, the batch stops and names that member. Restore its
+configuration, remove the job and send the same request again.
 
-**Objet absent ou altéré.** Le code et les copies sont vérifiés par empreinte à la
-soumission puis à chaque tentative, les segments à la lecture. Un objet manquant arrête le lot avec son nom, sans
-repli sur une autre version. Restaurez-le, retirez le job avec `node.jobs().remove(id)`,
-puis renvoyez la même demande. Le calcul reprend après le dernier segment validé.
+**Absent or altered object.** The code and the copies are checked by digest at submission, then at each attempt, and
+the segments when they are read. A missing object stops the batch with its name, without falling back to another
+version. Restore it, remove the job with `node.jobs().remove(id)`, then send the same request again. The computation
+resumes after the last validated segment.
 
-**Arrêt de tout le cluster.** Relancez les membres : le lot repart seul après le dernier segment
-validé, dès que les maps persistantes sont servies. Voyez
-[Reprendre, restaurer et nettoyer](#reprendre-restaurer-et-nettoyer).
+**Shutdown of the whole cluster.** Restart the members: the batch starts again on its own after the last validated
+segment, as soon as the persistent maps are served. See
+[Resume, restore and clean up](#resume-restore-and-clean-up).
 
-**Mise à jour.** Un lot se termine avec la version de Legio et la version majeure de Java de son
-acceptation. Après une mise à jour, la même demande est refusée tant que le lot n’est pas fini.
-Relancez l’ancienne version pour le finir, ou soumettez-le sous un autre identifiant. Terminez
-donc les lots durables avant de mettre à jour le cluster.
+**Upgrade.** A batch finishes with the version of Legio and the major version of Java under which it was
+accepted. After an upgrade, the same request is refused as long as the batch is not finished.
+Start the old version again to finish it, or submit it under another identifier. So finish
+the durable batches before you upgrade the cluster.
 
-Les résultats sont écrits par segment pendant le calcul, puis ligne par ligne dans la sortie,
-32 à la fois. Cette dernière copie attend le disque pour chaque ligne et prend l’essentiel
-du temps d’écriture. Donnez à chaque lot sa propre map de sortie et préférez des résultats en types
-du JDK, lisibles sans le code figé. Les objets figés et les pages intermédiaires restent en mémoire
-et sur disque jusqu’au [nettoyage](#nettoyer).
+The results are written by segment during the computation, then row by row into the output,
+32 at a time. This last copy waits for the disk for each row and takes most
+of the write time. Give each batch its own output map and prefer results in JDK
+types, which can be read without the frozen code. The frozen objects and the intermediate pages stay in memory
+and on disk until the [cleanup](#clean-up).
 
-Lancez `./gradlew demo -Pdemo=durable-batch` pour figer une clôture, modifier sa map
-source, arrêter les trois membres et retrouver le même reçu.
+Run `./gradlew demo -Pdemo=durable-batch` to freeze a closing, change its source
+map, stop the three members and find the same receipt again.
 
-## Lancer sans application Java
+## Run without a Java application
 
-`legio-server` accepte un lot durable [en ligne de commande](../legio-cli/README.md#lancer-un-lot-durable),
-par HTTP, avec Nuntius ou avec le client Python. Les serveurs n’ont pas à connaître votre classe.
-Compilez-la avec `legio-batch`, puis emballez-la dans un JAR sans Legio.
+`legio-server` accepts a durable batch [from the command line](../legio-cli/README.md#start-a-durable-batch),
+over HTTP, with Nuntius or with the Python client. The servers do not need to know your class.
+Compile it with `legio-batch`, then package it in a JAR without Legio.
 
 ```java
 public record Scenario(long graine) implements DurableBatch.Function<Long> {
@@ -449,16 +449,16 @@ public record Scenario(long graine) implements DurableBatch.Function<Long> {
 }
 ```
 
-La classe est un `record`. Chaque composant reçoit le texte de l’option `param.` du même nom. Les types
-acceptés sont `String`, `int`, `long`, `double`, `BigDecimal` et `boolean`. Un paramètre inconnu, absent
-ou illisible est refusé en le nommant.
+The class is a `record`. Each component receives the text of the `param.` option of the same name. The accepted
+types are `String`, `int`, `long`, `double`, `BigDecimal` and `boolean`. An unknown, absent
+or unreadable parameter is refused, and the error names it.
 
-Chaque lecture d’une copie passe par le réseau. Si tous les indices lisent les mêmes données, gardez-les
-en mémoire. Un `record` n’a pas de champ pour cela : il implémente alors
-`Supplier<DurableBatch.Function<Long>>` et rend une classe avec un champ `transient`.
-[La démonstration](../legio-examples/src/payload/java/sample/Scenario.java) en donne un exemple complet.
+Each read of a copy goes through the network. If all the indexes read the same data, keep it
+in memory. A `record` has no field for that: in this case, it implements
+`Supplier<DurableBatch.Function<Long>>` and returns a class with a `transient` field.
+[The demo](../legio-examples/src/payload/java/sample/Scenario.java) gives a complete example.
 
-Sur chaque serveur, déclarez les votants, la machine, les maps persistantes et un jeton opérateur.
+On each server, declare the voters, the machine, the persistent maps and an operator token.
 
 ```sh
 export LEGIO_NODE_ID=A LEGIO_HOST=machine-1 LEGIO_CP_VOTERS=A,B,C
@@ -467,11 +467,11 @@ export LEGIO_PERSISTENT_MAPS='durable-objects*,resultats*'
 export LEGIO_HTTP_TOKEN_FILE=/run/secrets/legio-token
 ```
 
-| CLI | HTTP avec le jeton opérateur |
+| CLI | HTTP with the operator token |
 |---|---|
-| `batch freeze positions as=positions/v1` | `POST /batches/freeze`, formulaire `map` et `name` |
-| `batch submit …`, envoi des JAR | `POST /batches/code`, le JAR dans le corps, rend `code` |
-| `batch submit …`, demande | `POST /batches/submit`, formulaire décrit dans [le contrat](../clients/openapi.yaml) |
+| `batch freeze positions as=positions/v1` | `POST /batches/freeze`, form with `map` and `name` |
+| `batch submit …`, sending the JARs | `POST /batches/code`, the JAR in the body, returns `code` |
+| `batch submit …`, request | `POST /batches/submit`, form described in [the contract](../clients/openapi.yaml) |
 
 ```sh
 code=$(curl -sf -H "Authorization: Bearer $LEGIO_TOKEN" --data-binary @calcul.jar \
@@ -481,25 +481,25 @@ curl -sf -H "Authorization: Bearer $LEGIO_TOKEN" "$LEGIO_SERVER/batches/submit" 
   -d "code=$code" -d param.graine=42 -d source=positions/2026-12-24
 ```
 
-Le code envoyé s’exécute dans les serveurs avec leurs droits. Réservez le jeton opérateur aux
-personnes autorisées à y déployer du code.
+The code you send runs inside the servers with their rights. Give the operator token only to
+the people who are allowed to deploy code there.
 
-| Réponse | Cause |
+| Response | Cause |
 |---|---|
-| 400 | Classe, paramètre, plage ou JAR refusé |
-| 403 | Jeton opérateur absent |
-| 404 | JAR ou copie absent, à envoyer de nouveau |
-| 409 | Identifiant ou nom de copie déjà pris par un autre contenu |
-| 503 | Votant absent, map non persistante ou réglage manquant, nommé dans la réponse |
-| 504 | Issue inconnue. Renvoyez la même demande |
+| 400 | Class, parameter, range or JAR refused |
+| 403 | Operator token absent |
+| 404 | JAR or copy absent, to be sent again |
+| 409 | Identifier or copy name already taken by different content |
+| 503 | Voter absent, map not persistent or setting missing, named in the response |
+| 504 | Unknown outcome. Send the same request again |
 
-Lancez `./gradlew demo -Pdemo=durable-command` pour envoyer un JAR à trois serveurs, les tuer en plein
-calcul, puis obtenir tous les résultats avec la même commande.
+Run `./gradlew demo -Pdemo=durable-command` to send a JAR to three servers, kill them in the middle of the
+computation, then get all the results with the same command.
 
-## Suivre un lot et mesurer le risque
+## Follow a batch and measure the risk
 
-La console et `legio batch status` répondent à deux questions : **qu’est-ce qui est déjà à l’abri**, et **que coûterait
-un arrêt maintenant** ?
+The console and `legio batch status` answer two questions: **what is already safe**, and **what would a
+stop cost now**?
 
 ```text
 cloture-42  RUNNING on B, attempt 2
@@ -510,143 +510,147 @@ cloture-42  RUNNING on B, attempt 2
   protection  2 copies, 2 of 3 voters (C absent): no further loss tolerated
 ```
 
-| Ligne | Sens |
+| Line | Meaning |
 |---|---|
-| `saved` | Résultats écrits sur deux disques, échecs compris. Un arrêt complet ne les perd pas |
-| `at risk` | Résultats calculés mais encore en mémoire. Ils seront recalculés si leur membre s’arrête. `unknown` si ce membre ne répond pas |
-| `failed` | Indices dont votre fonction a levé une exception. L’erreur est gardée à la place de la valeur |
-| `redone` | Indices calculés une seconde fois après une interruption, au plus |
-| `written` | Une fois tous les indices enregistrés, lignes déjà copiées dans la map de sortie |
-| `protection` | Nombre de pannes que les lots supportent encore |
+| `saved` | Results written to two disks, failures included. A full stop does not lose them |
+| `at risk` | Results computed but still in memory. They are computed again if their member stops. `unknown` if this member does not answer |
+| `failed` | Indexes for which your function threw an exception. The error is kept in place of the value |
+| `redone` | Upper bound of the number of indexes computed a second time after an interruption |
+| `written` | Once all the indexes are saved, rows already copied into the output map |
+| `protection` | Number of failures that the batches can still withstand |
 
-La protection a trois niveaux.
+Protection has three levels.
 
-| Console | `margin` en JSON | Sens |
+| Console | `margin` in JSON | Meaning |
 |---|---|---|
-| Protégé | `PROTECTED` | Une machine peut s’arrêter, les lots continuent |
-| Sans marge | `NO_MARGIN` | Les lots continuent, mais une panne de plus les met en attente |
-| En attente | `WAITING` | Trop de machines manquent pour enregistrer. Ce qui est enregistré reste |
+| Protégé (Protected) | `PROTECTED` | One machine can stop, the batches continue |
+| Sans marge (No margin) | `NO_MARGIN` | The batches continue, but one more failure makes them wait |
+| En attente (Waiting) | `WAITING` | Too many machines are missing to save. What is saved stays |
 
-La même vue existe en Java et en Nuntius avec `DetachedBatches.on(client).durableProgress(id)`, en HTTP avec
-`GET /batches/status?id=cloture-42` et en Python avec `durable_progress("cloture-42")`. Il faut le droit de lire le
-lot. Dans la console web, l’onglet **Calculs → Lots** montre à l’opérateur tous les lots durables, sans valeur ni texte
-d’erreur.
+The same view exists in Java and in Nuntius with `DetachedBatches.on(client).durableProgress(id)`, over HTTP with
+`GET /batches/status?id=cloture-42` and in Python with `durable_progress("cloture-42")`. You need the right to read
+the batch. In the web console, the **Calculs → Lots** (Computations → Batches) tab shows the operator all the
+durable batches, without any value or error text.
 
-Pour être prévenu sans regarder l’écran, voir les [deux alertes prêtes à copier](../docs/guides/metrics-grafana.fr.md#surveiller-les-lots-durables).
+To be warned without watching the screen, see the [two alerts ready to
+copy](../docs/guides/metrics-grafana.md#monitor-durable-batches).
 
-## Reprendre, restaurer et nettoyer
+## Resume, restore and clean up
 
-Cette section concerne les lots acceptés par `DurableBatches`.
+This section is about the batches accepted by `DurableBatches`.
 
-### Après un arrêt complet
+### After a full stop
 
-Vous n’avez rien à renvoyer. Au retour des membres, chaque lot retrouve l’état que vous lui aviez donné.
+You have nothing to send again. When the members return, each batch goes back to the state you had given it.
 
-| Avant l’arrêt | Au retour |
+| Before the stop | On return |
 |---|---|
-| En cours ou en attente | Il repart après le dernier segment validé, avec les mêmes droits et le même UUID d’exécution, sans second événement `submitted` |
-| En pause | Il revient en pause et attend `RESUME`, sous le même UUID |
-| En échec | Il repart sous le même UUID, qui recevra donc une seconde issue. La cause de l’échec a pu disparaître avec le redémarrage |
-| Annulé ou retiré avec `jobs().remove(id)` | Il ne revient pas. La même demande le fait continuer sous un nouvel UUID |
-| Terminé | Ses résultats sont dans la map de sortie. Son job n’est pas recréé. La même demande le recrée sous un nouvel UUID et recopie les résultats |
+| Running or waiting | It starts again after the last validated segment, with the same rights and the same run UUID, without a second `submitted` event |
+| Paused | It comes back paused and waits for `RESUME`, under the same UUID |
+| Failed | It starts again under the same UUID, which will therefore receive a second outcome. The cause of the failure may have disappeared with the restart |
+| Canceled or removed with `jobs().remove(id)` | It does not come back. The same request makes it continue under a new UUID |
+| Finished | Its results are in the output map. Its job is not created again. The same request creates it again under a new UUID and copies the results again |
 
-Les maps persistantes attendent le retour de tous les membres de données, au plus
-`persistenceRecoveryTimeout` (5 min). Si des partitions manquent encore, les lots attendent, avec un avertissement
-dans les logs. Si un objet figé manque, l’avertissement le nomme. Restaurez-le puis appelez `DurableBatches.resume(node)`.
+The persistent maps wait for the return of all the data members, for at most
+`persistenceRecoveryTimeout` (5 min). If partitions are still missing, the batches wait, with a warning
+in the logs. If a frozen object is missing, the warning names it. Restore it, then call `DurableBatches.resume(node)`.
 
-Une pause, une annulation ou un retrait est écrit sur disque avant de prendre effet. Le membre qui le
-demande doit donc avoir le service `Batch.COORDINATION`. Si l’écriture échoue, le lot ne change pas.
+A pause, a cancellation or a removal is written to disk before it takes effect. The member that asks
+for it must therefore have the `Batch.COORDINATION` service. If the write fails, the batch does not change.
 
-### Sur des machines vierges
+### On blank machines
 
-La sauvegarde des maps suffit : elle contient aussi une copie de chaque décision. Ajoutez
-[`legio-backup`](../legio-backup/README.md) au membre qui sauvegarde. Un lot en cours attend pendant la copie,
-puis continue.
+The backup of the maps is enough: it also contains a copy of each decision. Add
+[`legio-backup`](../legio-backup/README.md) to the member that makes the backup. A running batch waits during the
+copy, then continues.
 
 ```java
 node.backupMaps(Path.of("/sauvegardes/soir"));
 ```
 
-Pour repartir de cette sauvegarde :
+To start again from this backup:
 
-1. Arrêtez l’ancien cluster s’il tourne encore. Rien n’empêcherait les deux de calculer le même lot.
-2. Démarrez des membres avec des répertoires vides et la même configuration : nombre de partitions, maps
-   persistantes, `cpVoters`, version de Legio et version majeure de Java. Gardez les mêmes `nodeId`. Les droits sur les lots leur sont attachés.
-3. Attendez que tous les membres se voient, puis restaurez et reprenez depuis un seul membre.
+1. Stop the old cluster if it is still running. Nothing would prevent both from computing the same batch.
+2. Start members with empty directories and the same configuration: number of partitions, persistent maps,
+   `cpVoters`, version of Legio and major version of Java. Keep the same `nodeId` values. The rights on the batches
+   are attached to them.
+3. Wait until all the members see each other, then restore and resume from a single member.
 
 ```java
 node.restoreMaps(Path.of("/sauvegardes/soir"));
 List<String> repartis = DurableBatches.on(node, "risque-objets").recover();
 ```
 
-Le calcul reprend au dernier segment présent dans la sauvegarde. Sans application Java, renvoyez la demande de
-chaque lot inachevé à la place de `recover()`. Vérifiez vos sauvegardes en déroulant ces trois
-étapes sur des machines d’essai.
+The computation resumes at the last segment present in the backup. Without a Java application, send the request of
+each unfinished batch again instead of calling `recover()`. Check your backups by going through these three
+steps on test machines.
 
-**Une seule machine perdue.** Remplacez-la par une machine vide qui porte le même `nodeId`, pendant que les
-autres tournent. Elle reçoit ses copies et les lots continuent.
+**A single machine lost.** Replace it with an empty machine that has the same `nodeId`, while the
+others are running. It receives its copies and the batches continue.
 
-Si tout le cluster est arrêté, démarrez la machine vide avec les autres, toujours avec le même `nodeId`. Les lots
-reprennent une fois toutes les machines revenues.
+If the whole cluster is stopped, start the empty machine with the others, still with the same `nodeId`. The batches
+resume once all the machines are back.
 
-Elle ne retrouve **pas** son vote : les deux autres votants deviennent tous deux indispensables. Pour revenir à trois
-votants, sauvegardez puis suivez les étapes ci-dessus.
+It does **not** get its vote back: the two other voters both become indispensable. To return to three
+voters, make a backup, then follow the steps above.
 
-### Nettoyer
+### Clean up
 
-Legio garde tout ce qu’un lot connu utilise, même terminé. Deux appels libèrent la place.
+Legio keeps everything that a known batch uses, even a finished one. Two calls free the space.
 
 ```java
 batches.forget("cloture-2026-12-24");
 List<String> effaces = batches.clean(Duration.ofDays(7));
 ```
 
-- `forget` efface le job, la décision et les pages intermédiaires d’un lot terminé, en échec, annulé ou retiré. Il est réservé au
-  membre qui a soumis le lot et à ses `controlledBy`. L’identifiant redevient libre.
-- `clean` efface le code et les copies qu’aucun lot connu ni aucun workflow n’utilise et que personne n’a figés ni soumis depuis la durée
-  donnée, une heure au moins. Il peut tourner pendant les calculs. Choisissez une durée plus longue que l’attente
-  entre `freeze` et `submit` dans votre application.
+- `forget` deletes the job, the decision and the intermediate pages of a batch that is finished, failed, canceled or
+  removed. It is reserved for the member that submitted the batch and for its `controlledBy` members. The identifier
+  becomes free again.
+- `clean` deletes the code and the copies that no known batch and no workflow uses, and that nobody has frozen or
+  submitted for the given duration, one hour at least. It can run during the computations. Choose a duration longer
+  than the wait between `freeze` and `submit` in your application.
 
-La map de sortie appartient à votre application. Aucun de ces appels n’y touche.
+The output map belongs to your application. Neither call touches it.
 
-Lancez `./gradlew demo -Pdemo=batch-recovery` pour voir une clôture reprendre après un arrêt, puis sur
-trois membres sans données.
+Run `./gradlew demo -Pdemo=batch-recovery` to see a closing resume after a stop, then on
+three members without data.
 
-## Enchaîner des lots depuis un module de Legio
+## Chain batches from a Legio module
 
-Cette section s’adresse aux développeurs de Legio. Le paquet `io.fginc.legio.batch.protocol` n’est exporté que vers
-`io.fginc.legio.workflow` : ce n’est pas une API pour les applications.
+This section is for the developers of Legio. The package `io.fginc.legio.batch.protocol` is exported only to
+`io.fginc.legio.workflow`: it is not an API for applications.
 
-`ParentBatches.on(node, "risque-objets", "cloture-2026-12-24", "io.fginc.legio.workflow")` ouvre les lots d’un parent.
+`ParentBatches.on(node, "risque-objets", "cloture-2026-12-24", "io.fginc.legio.workflow")` opens the batches of a
+parent.
 
-| Besoin | Règle |
+| Need | Rule |
 |---|---|
-| Droits | Les lots appartiennent au nom du parent. Tout membre qui reprend ce nom peut les suivre, les annuler et les oublier. Il n’obtient aucun droit sur les autres lots, et aucun membre n’en obtient sur ceux-ci |
-| Annulation | Elle tient même sans job : après un arrêt complet, ou avant une soumission tardive. Appelée sur un lot en échec, elle rend `false` mais l’empêche de repartir après un arrêt complet |
-| Publication | `publish` fige une map sous un nom du parent. La première copie nommée gagne, les autres appels reçoivent la même. Donner zéro entrée publie une copie vide, lisible comme une autre. `publishValues` fait de même avec les seules valeurs d’un lot : un indice en échec n’y a pas d’entrée |
-| Définition | `define` garde sur disque les octets qui décrivent le parent, après avoir contrôlé tout le cluster. `definition` les relit |
-| Entrées et sortie | `submit(id, lot, copies)` donne à chaque copie le nom sous lequel la fonction la lit : deux copies d’une même map sont alors possibles. `output(id)` réserve une map de sortie sous le préfixe des objets |
-| Calcul qui n’est pas un lot | `attempt(id)` donne un numéro que personne d’autre n’a, même après un arrêt complet. `rows(id, numéro)` est la map de cette tentative seule. `publish` retient la première complète, `expose` la recopie dans `output(id)` et `discard` vide les maps des tentatives |
-| Votant absent | `submit` et `publish` continuent sans lui, car le parent est déjà accepté. Seul `define` exige tous les votants |
-| Nettoyage | `clean` garde ce que `keep` et `publish` ont nommé, jusqu’à `release` ou `forgotten` |
-| Inscription | Le premier `define` ou `keep` inscrit le parent sous un nom au hasard, donné par `registration`. Mettez-le dans les identifiants et les noms publiés, et écrivez par `under(nom)` : une fois l’inscription finie, une écriture tardive est défaite puis refusée. Après une écriture faite ailleurs pour le parent, demandez `lasts` |
-| Effacement | `end` demande la fin de l’inscription. Vérifiez alors que personne n’a besoin du parent, puis décidez par `ended`, ou renoncez par `reopen`. Ensuite, `erase` chaque calcul et terminez par `forgotten`. Chaque appel se répète sans risque. Après un arrêt, tout membre recommence depuis `end` |
-| Reprise d’un lot | `resume(id)` rend un job à un lot accepté qui n’en a plus, même s’il vient d’une sauvegarde |
-| Indices en échec | `child(id).failed()` donne leur nombre exact, même après un arrêt complet, et `failure(id)` montre l’un d’eux. Le lot réussit toujours : le parent décide |
-| Code figé | Il voit en plus les paquets de Legio nommés à l’ouverture, un par un, sans leurs sous-paquets. Ils font partie de la définition du lot |
+| Rights | The batches belong to the name of the parent. Any member that takes over this name can follow, cancel and forget them. It gets no right on the other batches, and no member gets any on these |
+| Cancellation | It holds even without a job: after a full stop, or before a late submission. Called on a failed batch, it returns `false` but prevents the batch from starting again after a full stop |
+| Publication | `publish` freezes a map under a name of the parent. The first named copy wins, the other calls receive the same one. Giving zero entries publishes an empty copy, readable like any other. `publishValues` does the same with only the values of a batch: a failed index has no entry in it |
+| Definition | `define` keeps on disk the bytes that describe the parent, after checking the whole cluster. `definition` reads them back |
+| Inputs and output | `submit(id, batch, copies)` gives each copy the name under which the function reads it: two copies of the same map are then possible. `output(id)` reserves an output map under the prefix of the objects |
+| Computation that is not a batch | `attempt(id)` gives a number that nobody else has, even after a full stop. `rows(id, number)` is the map of this attempt alone. `publish` keeps the first complete one, `expose` copies it into `output(id)` and `discard` empties the maps of the attempts |
+| Absent voter | `submit` and `publish` continue without it, because the parent is already accepted. Only `define` requires all the voters |
+| Cleanup | `clean` keeps what `keep` and `publish` have named, until `release` or `forgotten` |
+| Registration | The first `define` or `keep` registers the parent under a random name, given by `registration`. Put it in the identifiers and the published names, and write through `under(name)`: once the registration is over, a late write is undone, then refused. After a write made elsewhere for the parent, call `lasts` |
+| Deletion | `end` asks for the end of the registration. Then check that nobody needs the parent, and decide with `ended`, or give up with `reopen`. After that, `erase` each computation and finish with `forgotten`. Each call can be repeated safely. After a stop, any member starts again from `end` |
+| Resuming a batch | `resume(id)` gives a job back to an accepted batch that no longer has one, even if it comes from a backup |
+| Failed indexes | `child(id).failed()` gives their exact number, even after a full stop, and `failure(id)` shows one of them. The batch still succeeds: the parent decides |
+| Frozen code | It also sees the Legio packages named at opening, one by one, without their subpackages. They are part of the definition of the batch |
 
-Deux membres peuvent agir en même temps pour le même parent sans rien corrompre, mais rien ici ne les départage :
-le parent choisit qui le conduit.
+Two members can act at the same time for the same parent without corrupting anything, but nothing here decides
+between them: the parent chooses who drives it.
 
-## Piloter depuis une autre JVM
+## Control from another JVM
 
-Accordez au membre qui sert HTTP le droit de lecture (`readableBy`) ou de
-contrôle (`controlledBy`) à la soumission. Sur ce serveur, configurez un jeton
-opérateur ou des droits par identifiant exact dans `LEGIO_HTTP_CLIENTS`,
-par exemple `analyste:<jeton>:batch-read=run` et
-`pilote:<autre-jeton>:batch-control=run` sur deux lignes. Utilisez des jetons
-distincts d’au moins 16 caractères et HTTPS. Le contrôle comprend la lecture.
-Ces droits ne donnent pas accès aux maps brutes. Utilisez un ID unique par lot.
+At submission, grant the member that serves HTTP the right to read (`readableBy`) or to
+control (`controlledBy`). On that server, configure an operator
+token or rights by exact identifier in `LEGIO_HTTP_CLIENTS`,
+for example `analyst:<token>:batch-read=run` and
+`pilot:<other-token>:batch-control=run` on two lines. Use separate
+tokens of at least 16 characters, and HTTPS. Control includes reading.
+These rights do not give access to the raw maps. Use a unique ID per batch.
 
 ```java
 try (var client = io.fginc.legio.nuntius.Nuntius.connect(uri, token)) {
@@ -664,7 +668,7 @@ try (var client = io.fginc.legio.nuntius.Nuntius.connect(uri, token)) {
 }
 ```
 
-| CLI | HTTP avec jeton Bearer |
+| CLI | HTTP with a Bearer token |
 |---|---|
 | `batch open run` | `GET /batches/open?id=run` |
 | `batch page run REV 5 100` | `GET /batches/page?id=run&revision=REV&index=5&limit=100` |
@@ -672,11 +676,11 @@ try (var client = io.fginc.legio.nuntius.Nuntius.connect(uri, token)) {
 | `batch resume run REV` | `POST /batches/resume?id=run&revision=REV` |
 | `batch cancel run REV` | `POST /batches/cancel?id=run&revision=REV` |
 
-Remplacez REV par la révision opaque reçue à l’ouverture. Après un conflit
-HTTP 409 ou une réponse perdue, relisez le lot avant toute nouvelle décision.
-Les 32 dernières commandes enregistrent l’heure, le membre et l’action.
-La pause est coopérative. Une ancienne tentative peut encore terminer des
-opérations en vol. La reprise rejoue l’étape interrompue, depuis le dernier
-segment validé pour un lot coordonné. Les fonctions doivent tolérer le rejeu.
-Les pages de 1 à 256 résultats utilisent les indices absolus et une projection
-textuelle des valeurs. Une erreur métier conserve son type et son message.
+Replace REV with the opaque revision received at opening. After an HTTP 409
+conflict or a lost response, read the batch again before any new decision.
+The last 32 commands record the time, the member and the action.
+The pause is cooperative. An old attempt can still finish
+operations in flight. Resuming replays the interrupted step, from the last
+validated segment for a coordinated batch. The functions must tolerate the replay.
+The pages of 1 to 256 results use the absolute indexes and a text
+projection of the values. A business error keeps its type and its message.

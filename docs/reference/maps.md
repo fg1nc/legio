@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](maps.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](maps.fr.md)
 
 <!-- Keep in sync with maps.fr.md. -->
 
@@ -162,7 +162,7 @@ meanwhile: stop them first.
 
 ## Consistency per operation
 
-With [the common API](../../legio-api/README.md#maps-typées), give the consistency level
+With [the common API](../../legio-api/README.md#typed-maps), give the consistency level
 when you open the map, with `legio.map("commandes", Consistency.QUORUM)`.
 On a member, you can also choose it for each operation with `withConsistency`.
 The example uses `io.fginc.legio.LegioMap` and `io.fginc.legio.api.Consistency`.
@@ -416,7 +416,7 @@ an entry with a lifetime: about 32 bytes on the heap, and nothing more off the h
 
 ### Time to live in a replicated map
 
-A [replicated map](../../REFERENCE.md#distributed-structures) also accepts a lifetime per entry. It has no
+A [replicated map](../REFERENCE.md#distributed-structures) also accepts a lifetime per entry. It has no
 `MapConfig`: without a duration, an entry never expires.
 
 ```java
@@ -766,14 +766,14 @@ startup, the node reads snapshots and logs back before it joins the cluster.
   these maps in memory only on purpose, use in Java
   `legio.restoreMaps(dir, RestoreMode.ALLOW_VOLATILE_MAPS)`. These maps will be lost after a
   full restart and excluded from the next backup.
-  To include SQL definitions in the [archive](../../legio-backup/README.md#catalogue-sql),
+  To include SQL definitions in the [archive](../../legio-backup/README.md#sql-catalog),
   enable `--jdbc-persistent-catalog` and persist each managed table with `--persistent-maps` on both clusters.
   The SQL provider verifies definitions before merging rows and publishes the catalogue after data acknowledgements.
   JDBC permissions and credentials stay local to the destination.
   By name, under `LEGIO_BACKUP_DIR`: `legio.backupMaps("nightly")`, `POST
   /cluster/persistence/backup?name=nightly` (default name `backup-<heure UTC>`), `POST
   /cluster/persistence/restore?name=nightly`, `legio backup nightly`, `legio restore nightly`;
-  in the console, `backup <dossier>` and `restore <dossier>`. An encrypted map is backed up
+  in the console, `backup <directory>` and `restore <directory>`. An encrypted map is backed up
   sealed: restoring it requires the same keys.
 - **Monitoring.** `GET /cluster/persistence` and the `persistence` command of the console also give the
   log of the member: bytes of log and of snapshots, `fsync` (count, total and
@@ -862,7 +862,7 @@ as usual; what needs only the keys (`size()`, `localKeySet()`, `clear()`) copies
 and backup copies). **By default there is no limit**: this memory is not in the heap,
 `-Xmx` does not bound it, and only the memory of the machine or of the container stops it (the process is
 then killed). Set it, and leave room for it next to the heap (in Kubernetes, see
-`offHeap.maxBytes` of the [chart](../../charts/legio/README.md#maps-hors-tas)). Past 7/8 of the limit, each
+`offHeap.maxBytes` of the [chart](../../charts/legio/README.md#off-heap-maps)). Past 7/8 of the limit, each
 write to a map that has a `maxSize` evicts two entries of its partition; at the limit, it
 evicts in its partition until it finds the room. A map without a `maxSize` then refuses the write
 (`LegioException`: “Off-heap store full … give *map* a maxSize … or raise LEGIO_OFFHEAP_MAX_BYTES”);
@@ -1230,7 +1230,7 @@ paris.close();
 
 ### Listen to a replicated map
 
-A [replicated map](../../REFERENCE.md#distributed-structures) has the same three forms, on a member and in the common
+A [replicated map](../REFERENCE.md#distributed-structures) has the same three forms, on a member and in the common
 contract. The predicate is a Java function on a member, a `MapPredicate` in the common contract.
 
 ```java

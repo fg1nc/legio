@@ -6,7 +6,7 @@ Legio shares data and runs computations between Java processes. For your first t
 
 These guides and the reference by topic are also published on **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
 
-[Français](README.fr.md) · **[Start your first cluster →](guides/getting-started.md)** · [Quick start](../README.md) · [Project reference](../REFERENCE.md) · [Roadmap](../ROADMAP.md) · [Examples](examples/demos.md) · [Contributing](../CONTRIBUTING.md)
+[Français](README.fr.md) · **[Start your first cluster →](guides/getting-started.md)** · [Quick start](../README.md) · [Project reference](REFERENCE.md) · [Roadmap](ROADMAP.md) · [Examples](examples/demos.md) · [Contributing](CONTRIBUTING.md)
 
 ## Choose a path
 
@@ -73,7 +73,7 @@ The settings, the guarantees and the limits of each feature, with no guided path
 | files split into blocks | [Files](reference/files.md) |
 | services enabled per member, contracts and resuming a piece of work | [Services and member capabilities](reference/member-capabilities.md) |
 
-The [project reference](../REFERENCE.md) keeps the overview: features, modules, installation and known limits.
+The [project reference](REFERENCE.md) keeps the overview: features, modules, installation and known limits.
 
 ## References by component
 
@@ -82,15 +82,15 @@ The [project reference](../REFERENCE.md) keeps the overview: features, modules, 
 - **Read and write external data** with [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) and [Kafka](../legio-stream-kafka/README.md).
 - **Query datasets in SQL** with [`legio-sql`](../legio-sql/README.md).
 - **Operate** the [Helm chart](../charts/legio/README.md), the [metrics](../legio-metrics/README.md) and how to [send them to Grafana](guides/metrics-grafana.md), the [traces](guides/traces-grafana.md) and the [logs in Grafana](guides/logs-grafana.md).
-- **Assess the guarantees** with the [known limits](../REFERENCE.md#known-limits) and the [fault bench](../legio-chaos/README.md).
+- **Assess the guarantees** with the [known limits](REFERENCE.md#known-limits) and the [fault bench](../legio-chaos/README.md).
 
 ## Versions and evolution of the project
 
 The guides follow the code of the branch you are reading. For a published version, read
 the guides of the matching tag.
 
-- **Follow the changes** in the [changelog](../CHANGELOG.md).
+- **Follow the changes** in the [changelog](CHANGELOG.md).
 - **Transfer persistent data** with [backup and restore](guides/persistence.md).
-- **Understand the technical choices** with the [architecture](../ARCHITECTURE.md) and the
+- **Understand the technical choices** with the [architecture](ARCHITECTURE.md) and the
   [performance measurements](../scripts/performance/README.md).
 - **Understand the modularity of the core** with the [modularity rules](guidelines/modularity.md).

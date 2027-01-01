@@ -1,38 +1,42 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-metrics
 
-Les mesures locales d'un nœud sont disponibles par JMX et au format texte Prometheus, avec le JDK
-seul. Chaque lecture reste locale et n'expose ni nom de map ni clé. Les mesures TCP supplémentaires
-sont disponibles en Java et dans Prometheus.
+[Français](README.fr.md)
 
-- **Dépend de** : [`legio-core`](../legio-core/README.md) (exposé en `api`) et `java.management`.
-  Aucune bibliothèque externe. Module `io.fginc.legio.metrics`.
-- **Déjà branché dans [`legio-server`](../legio-server/README.md)** : `GET /metrics` (jeton opérateur
-  ou [droit `metrics`](../docs/guides/metrics-grafana.fr.md#autoriser-prometheus-à-lire-les-métriques) si l'authentification est active) et, avec `LEGIO_JMX=true`, le MXBean.
+The local measurements of a node are available through JMX and in the Prometheus text format, with the JDK
+alone. Each read stays local and exposes neither map names nor keys. The additional TCP measurements
+are available in Java and in Prometheus.
 
-## Sonde JVM
+- **Depends on**: [`legio-core`](../legio-core/README.md) (exposed as `api`) and `java.management`.
+  No external library. Module `io.fginc.legio.metrics`.
+- **Already plugged into [`legio-server`](../legio-server/README.md)**: `GET /metrics` (operator token
+  or [`metrics` right](../docs/guides/metrics-grafana.md#allow-prometheus-to-read-the-metrics) if authentication is active) and, with `LEGIO_JMX=true`, the MXBean.
 
-Pour répondre à [`LegioNode.jvmInfo`](../docs/guides/observatory-jvm.fr.md), ajoutez
-`runtimeOnly("io.fginc.legio:legio-metrics:$legioVersion")` au membre interrogé.
-La sonde fonctionne sans serveur HTTP et sans enregistrement du MXBean.
-Le premier appel crée la sonde. Les appels suivants sur le même membre et la même
-génération réutilisent son relevé pendant une seconde.
+## JVM probe
 
-## Ressources de la JVM
+To answer [`LegioNode.jvmInfo`](../docs/guides/observatory-jvm.md), add
+`runtimeOnly("io.fginc.legio:legio-metrics:$legioVersion")` to the queried member.
+The probe works without an HTTP server and without registering the MXBean.
+The first call creates the probe. The following calls on the same member and the same
+generation reuse its sample for one second.
 
-`measures()` et `prometheus()` donnent aussi les séries `jvm_…` : tas, tampons directs, threads de plateforme, durée de
-marche, ramasse-miettes, processeurs accessibles et temps CPU cumulé. Le
-[catalogue](../docs/reference/observability.fr.md#ressources-de-la-jvm) donne leurs types, leurs unités et le calcul du taux CPU.
+## JVM resources
 
-- Elles portent sur tout le processus Java. Deux membres dans une même JVM publient les mêmes ressources : ne pas les
-  additionner.
-- Une mesure que la JVM ne fournit pas est absente, jamais négative. Un zéro a été mesuré.
-- Chaque appel relit le processus, sans thread ni cache. Il ne touche ni au relevé d'une seconde de la sonde ci-dessus, ni
-  à son pourcentage CPU.
-- Le MXBean et `NodeMetrics.Snapshot` ne les contiennent pas : la JVM publie déjà les siennes par JMX.
+`measures()` and `prometheus()` also give the `jvm_…` series: heap, direct buffers, platform threads,
+uptime, garbage collector, available processors and cumulative CPU time. The
+[catalog](../docs/reference/observability.md#jvm-resources) gives their types, their units and how to compute the CPU rate.
 
-## Utilisation
+- They cover the whole Java process. Two members in the same JVM publish the same resources: do not add
+  them up.
+- A measurement that the JVM does not provide is absent, never negative. A zero was measured.
+- Each call reads the process again, without a thread or a cache. It touches neither the one-second sample of the probe above
+  nor its CPU percentage.
+- The MXBean and `NodeMetrics.Snapshot` do not contain them: the JVM already publishes its own through JMX.
 
-Utilisez la [version du cluster](../REFERENCE.fr.md#dépendance-gradle-et-publication).
+## Usage
+
+Use the [version of the cluster](../docs/REFERENCE.md#gradle-dependency-and-publishing).
 
 ```kotlin
 dependencies { implementation("io.fginc.legio:legio-metrics:$legioVersion") }
@@ -41,73 +45,73 @@ dependencies { implementation("io.fginc.legio:legio-metrics:$legioVersion") }
 ```java
 LegioNode legio = LegioNode.start();
 var metrics = new NodeMetrics(legio);
-String texte = metrics.prometheus();                // à servir sur votre propre route /metrics
-List<NodeMetrics.Measure> mesures = metrics.measures(); // les mêmes séries, pour un autre envoi
-NodeMetrics.Snapshot s = metrics.snapshot();        // record : ready, aliveMembers, entries, bytes…
+String text = metrics.prometheus();                 // to serve on your own /metrics route
+List<NodeMetrics.Measure> measures = metrics.measures(); // the same series, to send them another way
+NodeMetrics.Snapshot s = metrics.snapshot();        // record: ready, aliveMembers, entries, bytes…
 
 try (NodeMetrics.Registration jmx = metrics.register()) {   // MXBean io.fginc.legio:type=Node,id="<uuid>"
     // …
-}                                                    // fermez-le avant d'arrêter le nœud
+}                                                    // close it before you stop the node
 ```
 
-`register()` enregistre le MXBean sur le serveur MBean de la JVM (attribut composite `Snapshot`, lisible
-dans JConsole) et n'ouvre aucun port JMX distant. `Registration.close()` est idempotent et lève
+`register()` registers the MXBean on the MBean server of the JVM (composite attribute `Snapshot`, readable
+in JConsole) and opens no remote JMX port. `Registration.close()` is idempotent and throws
 `JMException`.
 
-Le [catalogue des séries](../docs/reference/observability.fr.md#métriques-et-traces) décrit chaque jauge de
-`GET /metrics`. Les sections ci-dessous détaillent les séries des échanges TCP et des certificats.
+The [catalog of the series](../docs/reference/observability.md#metrics-and-traces) describes each gauge of
+`GET /metrics`. The sections below detail the series of the TCP exchanges and of the certificates.
 
-Un module facultatif ajoute ses mesures en fournissant un `MeasureSource`, trouvé par `ServiceLoader`.
+An optional module adds its own measurements by providing a `MeasureSource`, found through `ServiceLoader`.
 
-## Diagnostiquer les échanges TCP
+## Diagnose the TCP exchanges
 
-`Legio.tcpStats()` donne un `Optional<TcpStats>` pour le transport TCP intégré, avec ou sans TLS.
-Les cinq séries de `GET /metrics` agrègent toutes les connexions du membre, sans étiquette de pair,
-adresse ni contenu des requêtes. Avec un autre transport, le résultat Java est vide et ces séries
-sont absentes. Le MXBean et `NodeMetrics.Snapshot` conservent leurs attributs existants.
+`Legio.tcpStats()` gives an `Optional<TcpStats>` for the built-in TCP transport, with or without TLS.
+The five series of `GET /metrics` aggregate all the connections of the member, with no peer label,
+address or request content. With another transport, the Java result is empty and these series
+are absent. The MXBean and `NodeMetrics.Snapshot` keep their existing attributes.
 
-| Série | Mesure locale |
+| Series | Local measurement |
 | --- | --- |
-| `legio_tcp_queued_bytes` | Jauge des octets de trames en attente d'envoi, requêtes et réponses avec en-têtes. Exclut le lot en cours d'écriture, les tampons réseau et les producteurs qui attendent une place. |
-| `legio_tcp_stalled_write_closures_total` | Connexions fermées par le membre après une écriture sans progrès pendant le délai configuré. Une fermeture compte une fois, quel que soit le nombre de requêtes en échec. |
-| `legio_tcp_reconnects_total` | Connexions sortantes réussies vers une adresse parmi les 1 024 dernières adresses distinctes déjà jointes. Une première connexion, un échec ou une adresse sortie de cet historique ne comptent pas. |
-| `legio_tcp_responses_total` | Requêtes TCP sortantes ayant reçu une réponse complète, y compris les réponses contenant une erreur applicative. Les échecs du transport et les réponses tardives après expiration sont exclus. |
-| `legio_tcp_request_seconds_total` | Durée cumulée de ces allers-retours en secondes (`requestNanos()` en nanosecondes en Java). Inclut l'attente de place, la file, le réseau et le traitement distant. Exclut l'ouverture de la connexion et les traitements locaux après réception. |
+| `legio_tcp_queued_bytes` | Gauge of the frame bytes waiting to be sent, requests and responses with their headers. Excludes the batch being written, the network buffers and the producers waiting for room. |
+| `legio_tcp_stalled_write_closures_total` | Connections closed by the member after a write without progress for the configured delay. A closure counts once, whatever the number of failed requests. |
+| `legio_tcp_reconnects_total` | Successful outgoing connections to an address among the last 1,024 distinct addresses already reached. A first connection, a failure or an address that left this history does not count. |
+| `legio_tcp_responses_total` | Outgoing TCP requests that received a complete response, including the responses that contain an application error. Transport failures and late responses after expiry are excluded. |
+| `legio_tcp_request_seconds_total` | Cumulative duration of these round trips in seconds (`requestNanos()` in nanoseconds in Java). Includes the wait for room, the queue, the network and the remote processing. Excludes the opening of the connection and the local processing after receipt. |
 
-Les compteurs repartent de zéro au redémarrage du membre. Pour calculer la latence moyenne en
-secondes sur cinq minutes par cible Prometheus ayant reçu des réponses, utiliser
+The counters start again from zero when the member restarts. To compute the average latency in
+seconds over five minutes for each Prometheus target that received responses, use
 
 ```promql
 rate(legio_tcp_request_seconds_total[5m]) / rate(legio_tcp_responses_total[5m])
 ```
 
-Une file qui grossit en même temps que la latence signale que les envois prennent du retard.
-Surveiller aussi les fermetures et les reconnexions. Une file vide à la collecte peut masquer
-une écriture déjà bloquée dans le lot en cours. Si la latence monte seule, vérifier notamment
-les temps de traitement du membre distant. Sans réponse sur la période, le ratio est indéfini.
+A queue that grows at the same time as the latency means that the sends are falling behind.
+Watch the closures and the reconnections too. An empty queue at collection time can hide
+a write already blocked in the current batch. If the latency rises alone, check in particular
+the processing times of the remote member. Without a response over the period, the ratio is undefined.
 
-## Suivre les certificats
+## Monitor the certificates
 
-Présentes seulement si le membre utilise TLS, pour ses liaisons ou pour l'API HTTPS de `legio-server`. En Java,
-`tlsStatus()` donne les mêmes valeurs et la raison d'un refus.
+Present only if the member uses TLS, for its links or for the HTTPS API of `legio-server`. In Java,
+`tlsStatus()` gives the same values and the reason for a refusal.
 
-| Série | Mesure locale |
+| Series | Local measurement |
 | --- | --- |
-| `legio_tls_certificate_expiry_timestamp_seconds` | Date d'expiration du certificat en service, en secondes depuis 1970. Avec deux magasins, la plus proche |
-| `legio_tls_reloads_total` | Remplacements mis en service depuis le démarrage |
-| `legio_tls_reload_failures_total` | Remplacements refusés. Une même cause qui dure compte une fois |
-| `legio_tls_reload_failing` | 1 tant que les fichiers en place sont refusés et que l'ancien certificat sert encore |
+| `legio_tls_certificate_expiry_timestamp_seconds` | Expiry date of the certificate in service, in seconds since 1970. With two stores, the nearest one |
+| `legio_tls_reloads_total` | Replacements put into service since startup |
+| `legio_tls_reload_failures_total` | Replacements refused. The same cause counts once for as long as it lasts |
+| `legio_tls_reload_failing` | 1 as long as the files in place are refused and the old certificate is still in use |
 
-Deux alertes utiles : `legio_tls_reload_failing == 1`, et
+Two useful alerts: `legio_tls_reload_failing == 1`, and
 `legio_tls_certificate_expiry_timestamp_seconds - time() < 14 * 86400`.
-[Renouveler les certificats](../docs/reference/security.fr.md#renouveler-les-certificats) décrit la marche à suivre.
+[Renew the certificates](../docs/reference/security.md#renew-the-certificates) describes the procedure.
 
 ## Configuration
 
-Aucune : le module n'a ni variable ni propriété. Seul `legio-server` lit `LEGIO_JMX` (voir son README).
+None: the module has neither variables nor properties. Only `legio-server` reads `LEGIO_JMX` (see its README).
 
-## Voir aussi
+## See also
 
-[Référence](../docs/reference/observability.fr.md#métriques-et-traces) · [ARCHITECTURE.md](../ARCHITECTURE.md) (Modules) ·
-démo `metrics` de [`legio-examples`](../legio-examples/README.md) : `./gradlew demo -Pdemo=metrics`.
-Traces des opérations : [`legio-otel`](../legio-otel/README.md).
+[Reference](../docs/reference/observability.md#metrics-and-traces) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (Modules) ·
+`metrics` demo of [`legio-examples`](../legio-examples/README.md): `./gradlew demo -Pdemo=metrics`.
+Traces of the operations: [`legio-otel`](../legio-otel/README.md).

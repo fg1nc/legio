@@ -74,7 +74,7 @@ export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1
 Ce récepteur accepte tout sans mot de passe : gardez-le sur un réseau de confiance.
 
 L'image Docker contient déjà le module. Pour une installation sans Docker, ajoutez les jars de
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) au dossier `drivers`.
+[`legio-otlp`](../../legio-otlp/README.fr.md#utilisation) au dossier `drivers`.
 
 Avec un collecteur qui reçoit à la fois les logs et les métriques :
 
@@ -105,7 +105,7 @@ série `up` : surveillez plutôt `legio_members_alive` sur les autres membres.
 
 ## Surveiller les lots durables
 
-Deux situations méritent une alerte : les [lots durables](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque)
+Deux situations méritent une alerte : les [lots durables](../../legio-batch/README.fr.md#suivre-un-lot-et-mesurer-le-risque)
 n'ont plus de marge, ou un lot n'enregistre plus rien. Copiez ces règles dans un fichier cité par `rule_files` de Prometheus :
 
 ```yaml

@@ -1,8 +1,12 @@
-# Vues portables des services · Java 17
+<!-- Keep in sync with README.fr.md. -->
 
-Ajoutez `io.fginc.legio:legio-operations-api` à la version du cluster et, en JPMS,
-`requires io.fginc.legio.operations;`. Le module dépend uniquement de [legio-api](../legio-api/README.md)
-et du JDK. [Nuntius](../legio-nuntius/README.md) l’apporte transitivement.
+# Portable views of the services · Java 17
+
+[Français](README.fr.md)
+
+Add `io.fginc.legio:legio-operations-api` in the version of the cluster and, with JPMS,
+`requires io.fginc.legio.operations;`. The module depends only on [legio-api](../legio-api/README.md)
+and the JDK. [Nuntius](../legio-nuntius/README.md) brings it transitively.
 
 ```java
 import io.fginc.legio.api.Legio;
@@ -17,15 +21,15 @@ class Rapport {
 }
 ```
 
-- [`DurableTasks.on(client)`](../docs/reference/compute.fr.md#tâches-durables) soumet une tâche et retrouve son état et son résultat depuis un autre client.
-- `BatchOperations.on(client)` lance les comptages, consulte les étapes et les résultats publiés, ou demande une annulation.
-- `StreamingOperations.on(client)` relie deux topics texte et suit ou annule un flux.
-- `FileAccess.on(client).files("docs")` ouvre une arborescence. `fileTrees()` en donne la liste sur la vue `FileAccess`.
+- [`DurableTasks.on(client)`](../docs/reference/compute.md#durable-tasks) submits a task and finds its state and its result again from another client.
+- `BatchOperations.on(client)` starts counts, reads the steps and the published results, or requests a cancellation.
+- `StreamingOperations.on(client)` connects two text topics and follows or cancels a stream.
+- `FileAccess.on(client).files("docs")` opens a file tree. `fileTrees()` lists the file trees on the `FileAccess` view.
 
-Ces appels utilisent le moteur du membre choisi. Avec Nuntius, le serveur vérifie
-la disponibilité du moteur et les droits à chaque requête. Le module contient aussi
-les contrats de rapports et les formats échangés entre les lanceurs et le serveur.
-Le [rendu](../legio-render/README.md) reste une dépendance d’exécution facultative et demande Java 21.
+These calls use the engine of the chosen member. With Nuntius, the server checks
+the rights and the availability of the engine on each request. The module also contains
+the report contracts and the formats exchanged between the launchers and the server.
+[Rendering](../legio-render/README.md) stays an optional runtime dependency and requires Java 21.
 
-Pour construire un plan Java sur un membre léger, utilisez les
-[clients de soumission](../docs/reference/member-capabilities.fr.md#soumission-à-distance).
+To build a Java plan on a lite member, use the
+[submission clients](../docs/reference/member-capabilities.md#remote-submission).

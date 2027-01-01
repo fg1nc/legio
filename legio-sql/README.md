@@ -1,20 +1,24 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-sql
 
-Requêtes SQL sur les datasets de Legio (module JPMS `io.fginc.legio.sql`). [Apache Calcite](https://calcite.apache.org/)
-analyse la requête, vérifie les noms et les types, puis en tire un plan relationnel. Legio traduit ce plan en
-opérations [Dataset](../docs/reference/datasets.fr.md#datasets), qui s’exécutent sur le cluster.
+[Français](README.fr.md)
 
-Pour préparer une requête à distance, installez `legio-sql` et
-[`legio-dataset-client`](../legio-dataset-client/README.md) sur le demandeur.
-Utilisez `LegioSql.on(DatasetClient.connect(node))`. Le client planifie avec
-Calcite et suit le plan exécuté sur le cluster.
+SQL queries on Legio datasets (JPMS module `io.fginc.legio.sql`). [Apache Calcite](https://calcite.apache.org/)
+parses the query, checks the names and the types, then derives a relational plan. Legio translates this plan into
+[Dataset](../docs/reference/datasets.md#datasets) operations, which run on the cluster.
 
-Ajoutez `legio-sql` et [`legio-dataset`](../legio-dataset/README.md#placer-une-étape)
-sur les exécuteurs SQL. Activez `service(Datasets.SERVICE)`
-pour y annoncer `dataset.sql@1`. Dans cet exemple, le membre qui prépare la
-requête et les exécuteurs qui lisent les ventes ont aussi besoin de
-[`legio-files`](../legio-files/README.md) et de `service(LegioFiles.SERVICE)`.
-Le module SQL apporte le connecteur Parquet.
+To prepare a query remotely, install `legio-sql` and
+[`legio-dataset-client`](../legio-dataset-client/README.md) on the requester.
+Use `LegioSql.on(DatasetClient.connect(node))`. The client plans with
+Calcite and tracks the plan that runs on the cluster.
+
+Add `legio-sql` and [`legio-dataset`](../legio-dataset/README.md#place-a-stage)
+to the SQL executors. Enable `service(Datasets.SERVICE)`
+to announce `dataset.sql@1` there. In this example, the member that prepares the
+query and the executors that read the sales also need
+[`legio-files`](../legio-files/README.md) and `service(LegioFiles.SERVICE)`.
+The SQL module brings the Parquet connector.
 
 ```java
 SqlSchema orderSchema = SqlSchema.of(
@@ -22,8 +26,8 @@ SqlSchema orderSchema = SqlSchema.of(
         new SqlColumn("city", SqlType.VARCHAR));
 
 LegioSql sql = LegioSql.on(Datasets.on(node))
-        .withTable("sales", ParquetSource.of("legio:/data/sales"))   // colonnes lues dans les fichiers
-        .withMap("orders", orderSchema, "orders");                   // map dont les valeurs sont des Row
+        .withTable("sales", ParquetSource.of("legio:/data/sales"))   // columns read from the files
+        .withMap("orders", orderSchema, "orders");                   // map whose values are Row objects
 
 SqlDataset large = sql.query("""
         SELECT id, amount * 2 AS twice
@@ -34,32 +38,32 @@ large.schema();                             // id BIGINT, twice DOUBLE
 List<Row> rows = large.rows().collect();
 ```
 
-`query` lit la requête et la traduit sur le membre appelant. Le résultat a trois parties :
+`query` reads the query and translates it on the calling member. The result has three parts:
 
-- `schema()` donne le nom et le [type](#types-et-valeurs) de chaque colonne, dans l’ordre du `SELECT`. Il ne lance aucun
-  job et reste connu quand le résultat n’a aucune ligne.
-- `plan()` donne les [étapes de la requête](#plan-dune-requête), avec les noms de ses tables et de ses colonnes, sans lancer
-  de job.
-- `rows()` est un `Dataset<Row>` ordinaire. Une action (`collect`, `count`, `write`…) lance son calcul.
+- `schema()` gives the name and the [type](#types-and-values) of each column, in the order of the `SELECT`. It starts no
+  job and stays known when the result has no row.
+- `plan()` gives the [steps of the query](#plan-of-a-query), with the names of its tables and columns, without starting
+  a job.
+- `rows()` is an ordinary `Dataset<Row>`. An action (`collect`, `count`, `write`…) starts its computation.
 
-`rows().explain()` montre les tâches du cluster : les colonnes lues dans les fichiers Parquet, ce
-que chaque source filtre elle-même et le nombre de clés lues quand une map ne l’est pas en entier.
+`rows().explain()` shows the tasks of the cluster: the columns read from the Parquet files, what
+each source filters itself and the number of keys read when a map is not read whole.
 
-Pour n’afficher que les premières lignes, donnez leur nombre : `large.rows(50).take(50)`. Chaque tâche s’arrête alors après
-50 lignes, et ces 50 premières lignes sont celles de `rows()`. Une requête qui agrège, ou dont un calcul peut échouer comme
-une division, calcule toutes ses lignes : aucune erreur n’est masquée.
+To show only the first rows, give their number: `large.rows(50).take(50)`. Each task then stops after
+50 rows, and these first 50 rows are those of `rows()`. A query that aggregates, or with a computation that can fail such as
+a division, computes all its rows: no error is hidden.
 
-Un catalogue `LegioSql` est immuable, donc partageable entre threads.
+A `LegioSql` catalog is immutable, so threads can share it.
 
-Pour comparer une colonne à une valeur dans `WHERE`, passez les paramètres positionnels séparément.
-`sql.parameterTypes(texte)` indique le type attendu dans l’ordre des marqueurs. Le planificateur lie
-les valeurs dans l’arbre SQL, sans les insérer dans le texte.
+To compare a column with a value in `WHERE`, pass the positional parameters separately.
+`sql.parameterTypes(text)` gives the expected type of each marker, in order. The planner binds
+the values in the SQL tree, without inserting them into the text.
 
 ```java
 SqlDataset rowsInCity = sql.query("SELECT id FROM orders WHERE city = ?", List.of("Lyon"));
 ```
 
-Le schéma sert à déclarer une table qui contient ce résultat, sans recopier ses colonnes :
+Use the schema to declare a table that holds this result, without copying its columns by hand:
 
 ```java
 SqlDataset totals = sql.query("SELECT city, SUM(amount) AS total FROM sales GROUP BY city");
@@ -67,9 +71,9 @@ totals.rows().keyBy(row -> row.get("city")).saveToMap("totals");
 LegioSql withTotals = sql.withMap("totals", totals.schema(), "totals");
 ```
 
-Une ligne qui n’a pas de clé (ici, une ville `NULL`) fait échouer l’écriture dans une map : écartez-la dans la requête.
+A row without a key (here, a `NULL` city) makes the write to a map fail: exclude it in the query.
 
-Pour garder un résultat en Parquet, écrivez ses lignes, avec les colonnes de la requête :
+To keep a result as Parquet, write its rows, with the columns of the query:
 
 ```java
 sql.query("SELECT city, SUM(price) AS total FROM sales GROUP BY city")      // price DECIMAL(12, 2)
@@ -79,68 +83,68 @@ sql.query("SELECT city, SUM(price) AS total FROM sales GROUP BY city")      // p
                 ParquetSchema.optionalDecimal("total", 38, 2))));
 ```
 
-## SQL accepté
+## Accepted SQL
 
-Une requête `SELECT … FROM une_table [JOIN …] [WHERE …] [GROUP BY …] [HAVING …]`. Toute autre syntaxe lève
-une `SqlRefusedException` dans `query`, avant de lancer la moindre tâche. `line()` et `column()` donnent l’endroit de la
-requête, quand il est connu.
+One query `SELECT … FROM a_table [JOIN …] [WHERE …] [GROUP BY …] [HAVING …]`. Any other syntax throws
+a `SqlRefusedException` in `query`, before any task starts. `line()` and `column()` give the place in the
+query, when it is known.
 
-| Élément | Accepté |
+| Element | Accepted |
 |---|---|
-| Colonnes | `*`, `t.*`, expressions, alias, alias de table. Les noms ne tiennent pas compte de la casse. |
-| Jointures | `[INNER] JOIN`, `LEFT JOIN`, `RIGHT JOIN`, `FULL JOIN`, avec `ON` et au moins une égalité. Plusieurs tables, ou la même deux fois avec des alias. |
-| Comparaisons | `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN (liste)`, `IS [NOT] DISTINCT FROM` |
-| Logique | `AND`, `OR`, `NOT`, `IS [NOT] NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE` |
-| Agrégats | `COUNT(*)`, `COUNT(x)`, `SUM(x)`, `AVG(x)`, `MIN(x)`, `MAX(x)`, avec ou sans `GROUP BY`, et dans `HAVING` |
-| Calcul | `+`, `-`, `*`, `/`, signe, `CASE`, `COALESCE`, `CAST` vers un type plus large |
-| Littéraux | nombres, texte, booléens, `DATE '2026-12-24'` |
+| Columns | `*`, `t.*`, expressions, aliases, table aliases. Names are not case-sensitive. |
+| Joins | `[INNER] JOIN`, `LEFT JOIN`, `RIGHT JOIN`, `FULL JOIN`, with `ON` and at least one equality. Several tables, or the same one twice with aliases. |
+| Comparisons | `=`, `<>`, `!=`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `IN (list)`, `IS [NOT] DISTINCT FROM` |
+| Logic | `AND`, `OR`, `NOT`, `IS [NOT] NULL`, `IS [NOT] TRUE`, `IS [NOT] FALSE` |
+| Aggregates | `COUNT(*)`, `COUNT(x)`, `SUM(x)`, `AVG(x)`, `MIN(x)`, `MAX(x)`, with or without `GROUP BY`, and in `HAVING` |
+| Computation | `+`, `-`, `*`, `/`, sign, `CASE`, `COALESCE`, `CAST` to a wider type |
+| Literals | numbers, text, booleans, `DATE '2026-12-24'` |
 
-**Refusé :** jointures sans égalité (`CROSS JOIN`, virgule), `USING` et `NATURAL`, sous-requêtes, `DISTINCT` (dans un
-agrégat aussi), `FILTER`, `ROLLUP`, `CUBE` et `GROUPING SETS`, les autres agrégats, `ORDER BY`, `LIMIT`, `UNION`,
-`WITH`, fonctions de fenêtre, modulo, `LIKE`, `||` et les autres fonctions, conversion d’un texte, conversion qui réduit la précision, heures et horodatages, paramètres `?`,
-écritures et DDL. Une requête dépasse la limite au-delà de 100 000 caractères ou de 64 niveaux d’expressions
-imbriquées.
+**Refused:** joins without an equality (`CROSS JOIN`, comma), `USING` and `NATURAL`, subqueries, `DISTINCT` (in an
+aggregate too), `FILTER`, `ROLLUP`, `CUBE` and `GROUPING SETS`, the other aggregates, `ORDER BY`, `LIMIT`, `UNION`,
+`WITH`, window functions, modulo, `LIKE`, `||` and the other functions, conversion of a text, conversion that reduces
+precision, times and timestamps, `?` parameters, writes and DDL. A query exceeds the limit beyond 100,000 characters or
+64 levels of nested expressions.
 
-Un mot réservé du SQL (`day`, `value`, `next`, `measure`…) s’écrit entre guillemets doubles : `SELECT "day" FROM t`.
-`GROUP BY` prend des colonnes, des expressions, la position d’une colonne du résultat (`GROUP BY 1`) ou son alias, avec
-les règles de PostgreSQL. Si une colonne de la table porte le même nom que l’alias, la colonne l’emporte. Un alias n’est
-reconnu que seul, pas dans une expression, et jamais dans `HAVING`. Une position est refusée à côté de `*`.
+Write a reserved SQL word (`day`, `value`, `next`, `measure`…) between double quotes: `SELECT "day" FROM t`.
+`GROUP BY` takes columns, expressions, the position of a result column (`GROUP BY 1`) or its alias, with
+the rules of PostgreSQL. If a column of the table has the same name as the alias, the column wins. An alias is
+recognized only on its own, not in an expression, and never in `HAVING`. A position is refused next to `*`.
 
-Deux colonnes du résultat ne peuvent pas porter le même nom, casse ignorée : nommez les colonnes au lieu de `*` quand
-deux tables jointes en partagent un. Une expression sans alias s’appelle
-`EXPR$0`, `EXPR$1`… Un nom vide est refusé.
+Two columns of the result cannot have the same name, ignoring case: name the columns instead of using `*` when
+two joined tables share one. An expression without an alias is called
+`EXPR$0`, `EXPR$1`… An empty name is refused.
 
-## Types et valeurs
+## Types and values
 
-| `SqlType` | Valeur dans les résultats | Valeurs acceptées dans les lignes |
+| `SqlType` | Value in the results | Values accepted in the rows |
 |---|---|---|
 | `BOOLEAN` | `Boolean` | `Boolean` |
-| `INTEGER`, `BIGINT` | `Integer`, `Long` | tout nombre exact et entier qui tient dans le type |
+| `INTEGER`, `BIGINT` | `Integer`, `Long` | any exact whole number that fits in the type |
 | `DOUBLE` | `Double` | `Double`, `Float` |
-| `decimal(p, s)`, 38 chiffres au plus | `BigDecimal` | tout nombre exact qui tient dans le type sans arrondi |
+| `decimal(p, s)`, 38 digits at most | `BigDecimal` | any exact number that fits in the type without rounding |
 | `VARCHAR` | `String` | `String` |
 | `DATE` | `LocalDate` | `LocalDate` |
 
-Toutes les colonnes acceptent `NULL`. Les règles suivantes évitent un résultat faux :
+All columns accept `NULL`. The following rules prevent a wrong result:
 
-- **Logique à trois valeurs.** Une comparaison avec `NULL` est inconnue, et `WHERE` ne garde que les lignes où la
-  condition est vraie. Les tests comparent chaque opérateur à DuckDB sur les mêmes lignes.
-- **Nombres.** Les entiers et les décimaux se comparent et se calculent exactement. Dès qu’un `DOUBLE` intervient,
-  l’opération se fait en `DOUBLE`. `NaN` est égal à lui-même et plus grand que tout autre nombre, comme dans
-  PostgreSQL et DuckDB. `0.0` et `-0.0` sont égaux.
-- **Dépassement.** Un entier ou un décimal qui déborde fait échouer le job. Un type décimal de plus de 38 chiffres est
-  refusé avant l’exécution.
-- **Division.** Entre entiers, elle tronque vers zéro comme dans PostgreSQL : `7 / 2` donne 3 et `-7 / 2` donne -3. Dès
-  qu’un `DECIMAL` intervient, le quotient est un [décimal arrondi](#division-des-décimaux). Une division par zéro fait
-  échouer le job, en `DOUBLE` aussi.
-- **`REAL`.** La valeur est élargie en `DOUBLE`. `0.1` en `REAL` diffère donc du littéral `0.1`.
-- **Texte.** Comparaison par point de code Unicode, sans collation, quelle que soit celle de la base lue.
-- **Types différents.** Comparer un texte et un nombre est refusé.
-- **Schéma faux.** Une ligne lue qui contredit le schéma fait échouer le job, avec le nom de la colonne et sans la
-  valeur. Une ligne que la base ou le fichier a déjà écartée, ou que la [lecture par clé](#lecture-dune-map-par-clé) d’une
-  map laisse de côté, n’est pas contrôlée : le schéma doit décrire les types réels.
+- **Three-valued logic.** A comparison with `NULL` is unknown, and `WHERE` keeps only the rows for which the
+  condition is true. The tests compare each operator with DuckDB on the same rows.
+- **Numbers.** Integers and decimals are compared and computed exactly. As soon as a `DOUBLE` is involved,
+  the operation is done in `DOUBLE`. `NaN` is equal to itself and greater than any other number, as in
+  PostgreSQL and DuckDB. `0.0` and `-0.0` are equal.
+- **Overflow.** An integer or a decimal that overflows makes the job fail. A decimal type of more than 38 digits is
+  refused before execution.
+- **Division.** Between integers, it truncates toward zero as in PostgreSQL: `7 / 2` gives 3 and `-7 / 2` gives -3. As
+  soon as a `DECIMAL` is involved, the quotient is a [rounded decimal](#division-of-decimals). A division by zero makes
+  the job fail, in `DOUBLE` too.
+- **`REAL`.** The value is widened to `DOUBLE`. So `0.1` in `REAL` differs from the literal `0.1`.
+- **Text.** Compared by Unicode code point, without collation, whatever the collation of the database read.
+- **Different types.** Comparing a text and a number is refused.
+- **Wrong schema.** A row that is read and contradicts the schema makes the job fail, with the name of the column and
+  without the value. A row that the database or the file has already excluded, or that the [read by key](#read-a-map-by-key) of a
+  map leaves aside, is not checked: the schema must describe the real types.
 
-### Jointures
+### Joins
 
 ```sql
 SELECT c.name, COUNT(o.id) AS orders, SUM(o.amount) AS total
@@ -148,264 +152,265 @@ FROM clients c LEFT JOIN orders o ON o.client = c.id AND o.amount > 0
 GROUP BY c.name
 ```
 
-- **Égalité obligatoire.** Le `ON` contient au moins une égalité entre une valeur de chaque table, reliée au reste par
-  `AND`. Il en accepte plusieurs, et des expressions comme `a.x + 1 = b.y`.
-- **Clés.** Une clé `NULL` ne correspond à rien. `1`, `1.0` et `1.00` correspondent entre eux, quel que soit le type
-  numérique. Un `DOUBLE` se compare en `DOUBLE`, comme dans un `WHERE`. Des clés en double donnent toutes les paires.
-- **`ON` et `WHERE`.** Une jointure externe garde les lignes sans correspondance : une autre condition du `ON` décide
-  de ce qui correspond, jamais de ce qui est gardé. Celles du `WHERE` s’appliquent aux lignes obtenues.
-- **Filtrer tôt.** Une condition sur une seule table la filtre avant la jointure, et peut atteindre sa source, quand le
-  résultat reste le même. C’est le cas pour un `JOIN`, sauf si la condition peut échouer, comme une division. Le `WHERE`
-  d’un `LEFT JOIN` filtre aussi la table de droite s’il écarte les lignes sans correspondance : `o.amount > 0` le fait,
-  `o.id IS NULL` non.
+- **Equality required.** The `ON` contains at least one equality between a value of each table, connected to the rest by
+  `AND`. It accepts several of them, and expressions such as `a.x + 1 = b.y`.
+- **Keys.** A `NULL` key matches nothing. `1`, `1.0` and `1.00` match each other, whatever the numeric
+  type. A `DOUBLE` is compared in `DOUBLE`, as in a `WHERE`. Duplicate keys give all the pairs.
+- **`ON` and `WHERE`.** An outer join keeps the rows without a match: another condition of the `ON` decides
+  what matches, never what is kept. Those of the `WHERE` apply to the rows obtained.
+- **Filter early.** A condition on a single table filters it before the join, and can reach its source, when the
+  result stays the same. This is the case for a `JOIN`, unless the condition can fail, like a division. The `WHERE`
+  of a `LEFT JOIN` also filters the right table if it excludes the rows without a match: `o.amount > 0` does,
+  `o.id IS NULL` does not.
 
-**Petite table copiée.** Une petite table est copiée sur chaque membre, et l’autre est lue là où elle est, sans être
-redistribuée. Le choix est automatique, avec un résultat identique :
+**Small table copied.** A small table is copied to each member, and the other one is read where it is, without being
+redistributed. The choice is automatic, with an identical result:
 
-- **Quand.** La table vient de fichiers Parquet et ne doit pas dépasser 16 Mio. L’estimation part du nombre de lignes des
-  fichiers et du type des colonnes utiles. Un texte y compte pour 40 octets, et une condition pour rien. Si les deux tables
-  tiennent, la plus petite est copiée.
-- **Jamais copiées.** Une map, une base JDBC, une source maison ou le résultat d’une autre jointure, faute d’en
-  connaître la taille à l’avance. Une table dont toutes les lignes sont gardées non plus : celle de gauche d’un
-  `LEFT JOIN`, les deux d’un `FULL JOIN`. Une jointure externe dont le `ON` compare les deux tables autrement que par
-  égalité redistribue toujours.
-- **Estimation fausse.** La taille exacte est vérifiée avant la copie. Au-delà de la limite, la requête recommence en
-  redistribuant les deux tables. Elle réussit, mais la petite table a été lue pour rien. Le membre qui a lancé la requête
-  doit encore être là. Voir les [limites](#limites).
-- **Voir le choix.** `strategy()` de l’étape `Join` du [plan](#plan-dune-requête). `rows().explain()` affiche de son côté
-  `broadcast join` ou `join of shuffles`.
-- **Régler.** `sql.withBroadcastLimit(64L << 20)` change la limite, `sql.withBroadcastLimit(0)` désactive la copie. Chaque
-  membre garde sur son tas une copie par jointure et par requête en cours.
+- **When.** The table comes from Parquet files and must not exceed 16 MiB. The estimate starts from the number of rows in the
+  files and the types of the needed columns. A text counts for 40 bytes in it, and a condition for nothing. If both tables
+  fit, the smaller one is copied.
+- **Never copied.** A map, a JDBC database, a custom source or the result of another join, because their size is not
+  known in advance. Nor a table whose rows are all kept: the left one of a
+  `LEFT JOIN`, both of a `FULL JOIN`. An outer join whose `ON` compares the two tables by something other than
+  equality always redistributes.
+- **Wrong estimate.** The exact size is checked before the copy. Beyond the limit, the query starts again by
+  redistributing both tables. It succeeds, but the small table was read for nothing. The member that started the query
+  must still be there. See the [limits](#limits).
+- **See the choice.** `strategy()` of the `Join` step of the [plan](#plan-of-a-query). `rows().explain()`, for its part, shows
+  `broadcast join` or `join of shuffles`.
+- **Tune.** `sql.withBroadcastLimit(64L << 20)` changes the limit, `sql.withBroadcastLimit(0)` turns the copy off. Each
+  member keeps on its heap one copy per join and per running query.
 
-Sinon, les deux tables sont redistribuées par clé, y compris deux maps de même clé. Seules les colonnes utiles voyagent
-dans les deux cas.
+Otherwise, both tables are redistributed by key, including two maps with the same key. Only the needed columns travel
+in both cases.
 
-**Mémoire d’une redistribution.** Pour chaque clé, un membre garde en mémoire toutes les lignes de la table de gauche (de droite pour un
-`RIGHT JOIN`) qui la portent. Une clé très fréquente peut donc remplir le tas : pour un `JOIN`, écrivez à droite la table
-où elle est la plus fréquente. Une jointure externe dont le `ON` compare les deux tables autrement que par égalité garde
-les lignes des deux tables pour chaque clé, et redistribue les lignes deux fois.
+**Memory of a redistribution.** For each key, a member keeps in memory all the rows of the left table (right for a
+`RIGHT JOIN`) that carry it. A very frequent key can therefore fill the heap: for a `JOIN`, write on the right the table
+where it is the most frequent. An outer join whose `ON` compares the two tables by something other than equality keeps
+the rows of both tables for each key, and redistributes the rows twice.
 
-### Division des décimaux
+### Division of decimals
 
-Un quotient avec au moins un `DECIMAL` et sans `DOUBLE` est un `DECIMAL(38, e)`, arrondi au plus proche, la moitié
-s’éloignant de zéro. `e` vaut 16, ou l’échelle du plus précis des deux nombres si elle est plus grande et que la partie
-entière garde sa place : `1 / 3.0` donne `0.3333333333333333`. Un quotient dont la partie entière ne tient pas fait
-échouer le job, au-delà de 22 chiffres quand `e` vaut 16.
+A quotient with at least one `DECIMAL` and no `DOUBLE` is a `DECIMAL(38, e)`, rounded to the nearest, with halves
+rounded away from zero. `e` is 16, or the scale of the more precise of the two numbers if it is larger and the integer
+part keeps its place: `1 / 3.0` gives `0.3333333333333333`. A quotient whose integer part does not fit makes
+the job fail, beyond 22 digits when `e` is 16.
 
-PostgreSQL arrondit de la même façon mais choisit l’échelle pour chaque valeur, afin de garder au moins 16 chiffres
-significatifs. Ici, l’échelle dépend seulement des types, d’où trois différences :
+PostgreSQL rounds in the same way but chooses the scale for each value, to keep at least 16 significant
+digits. Here, the scale depends only on the types, hence three differences:
 
-- `1 / 3.0` a 16 décimales au lieu de 20, et `100000 / 3.0` en a 16 au lieu de 12.
-- Un très petit quotient garde moins de chiffres significatifs, et donne 0 au-dessous de 0,00000000000000005.
-- Un très grand quotient échoue, alors que PostgreSQL le calcule.
+- `1 / 3.0` has 16 decimal places instead of 20, and `100000 / 3.0` has 16 instead of 12.
+- A very small quotient keeps fewer significant digits, and gives 0 below 0.00000000000000005.
+- A very large quotient fails, whereas PostgreSQL computes it.
 
-Dans les deux derniers cas, `CAST(a AS DOUBLE) / b` garde environ 16 chiffres significatifs.
+In the last two cases, `CAST(a AS DOUBLE) / b` keeps about 16 significant digits.
 
-### Agrégats
+### Aggregates
 
-| Agrégat | `INTEGER` | `BIGINT` | `DECIMAL(p, s)` | `DOUBLE` |
+| Aggregate | `INTEGER` | `BIGINT` | `DECIMAL(p, s)` | `DOUBLE` |
 |---|---|---|---|---|
 | `COUNT` | `BIGINT` | `BIGINT` | `BIGINT` | `BIGINT` |
 | `SUM` | `BIGINT` | `DECIMAL(38, 0)` | `DECIMAL(38, s)` | `DOUBLE` |
 | `AVG` | `DECIMAL(38, 16)` | `DECIMAL(38, 16)` | `DECIMAL(38, e)` | `DOUBLE` |
-| `MIN`, `MAX` | type de l’argument | type de l’argument | type de l’argument | type de l’argument |
+| `MIN`, `MAX` | type of the argument | type of the argument | type of the argument | type of the argument |
 
-`e` vaut `s`, et au moins 16. Il diminue si la partie entière a besoin de la place, sans descendre sous `s`. `COUNT`,
-`MIN` et `MAX` acceptent aussi les textes, les dates et les booléens.
+`e` is `s`, and at least 16. It decreases if the integer part needs the room, without going below `s`. `COUNT`,
+`MIN` and `MAX` also accept texts, dates and booleans.
 
-- **`NULL`.** Les agrégats ignorent les `NULL`, sauf `COUNT(*)`. Sans aucune valeur, `COUNT` donne 0 et les autres
-  `NULL`. Les `NULL` d’une clé de `GROUP BY` forment un seul groupe.
-- **Sans `GROUP BY`.** Le résultat a toujours une ligne, même sur une table vide.
-- **Clés égales.** `1.0` et `1.00`, `0.0` et `-0.0`, et tous les `NaN` forment chacun un seul groupe.
-- **Exactitude.** La somme de nombres exacts est exacte, et la moyenne est arrondie une fois, au plus proche, la moitié
-  s’éloignant de zéro. Une somme qui ne tient pas dans son type fait échouer le job, même en `DOUBLE`. Les sommes de
-  `DOUBLE` dépendent de l’ordre des additions dans leurs derniers chiffres.
+- **`NULL`.** The aggregates ignore `NULL` values, except `COUNT(*)`. Without any value, `COUNT` gives 0 and the others
+  `NULL`. The `NULL` values of a `GROUP BY` key form a single group.
+- **Without `GROUP BY`.** The result always has one row, even on an empty table.
+- **Equal keys.** `1.0` and `1.00`, `0.0` and `-0.0`, and all the `NaN` values each form a single group.
+- **Exactness.** The sum of exact numbers is exact, and the average is rounded once, to the nearest, with halves
+  rounded away from zero. A sum that does not fit in its type makes the job fail, even in `DOUBLE`. Sums of
+  `DOUBLE` depend on the order of the additions in their last digits.
 
-Chaque membre agrège ses lignes avant de les envoyer : le réseau transporte un état par groupe et par partition.
+Each member aggregates its rows before sending them: the network carries one state per group and per partition.
 
 ## Sources
 
-- **Parquet, schéma lu dans les fichiers.** `withTable(nom, source)` lit une fois le pied de chaque fichier et en tire les
-  colonnes. Il échoue aussitôt s’il n’y a aucun fichier, si l’un d’eux est illisible, ou si les fichiers n’ont pas les mêmes
-  colonnes et les mêmes types. Il refuse aussi une colonne sans [type SQL](#types-et-valeurs) (heure, horodatage, entier non
-  signé, binaire, liste, map, structure, décimal de plus de 38 chiffres) et deux noms qui ne diffèrent que par la casse. Le
-  message nomme les colonnes ; choisissez les autres avec `ParquetSource.columns` :
+- **Parquet, schema read from the files.** `withTable(name, source)` reads the footer of each file once and derives the
+  columns from it. It fails at once if there is no file, if one of them is unreadable, or if the files do not have the same
+  columns and the same types. It also refuses a column without a [SQL type](#types-and-values) (time, timestamp, unsigned
+  integer, binary, list, map, struct, decimal of more than 38 digits) and two names that differ only by case. The
+  message names the columns; choose the others with `ParquetSource.columns`:
 
-  ```java
-  sql.withTable("events", ParquetSource.of("legio:/data/events").columns("id", "city"))
-  ```
+    ```java
+    sql.withTable("events", ParquetSource.of("legio:/data/events").columns("id", "city"))
+    ```
 
-  Seules les colonnes choisies forment alors le schéma, dans cet ordre. Il ne change plus ensuite : une colonne ajoutée aux
-  fichiers est ignorée tant que la table n’est pas déclarée à nouveau.
-- **Parquet, schéma déclaré.** `withTable(nom, schéma, source)` évite cette lecture et ignore les colonnes non déclarées.
-  Un décimal peut être déclaré avec plus de chiffres que le fichier, jamais avec moins, avant ou après la virgule.
-- **Parquet, à chaque requête.** `query` lit d’abord le pied de chaque fichier et refuse une colonne déclarée absente ou d’un autre
-  type. Le [lecteur Parquet](../legio-dataset-parquet/README.md) rend une heure, un horodatage, un UUID ou un entier non signé
-  sous sa forme brute, et ne lit pas les listes, maps et structures : ces colonnes sont refusées. Seules les colonnes utiles à la
-  requête sont lues, même si le `ParquetSource` en demande d’autres. `COUNT(*)` lit la plus petite. La requête lit les fichiers
-  vérifiés : un fichier ajouté ensuite est ignoré. Ce contrôle ne s’applique pas à une source maison qui enveloppe un
+    Only the chosen columns then form the schema, in this order. It does not change afterwards: a column added to the
+    files is ignored until the table is declared again.
+
+- **Parquet, declared schema.** `withTable(name, schema, source)` avoids this read and ignores the undeclared columns.
+  A decimal can be declared with more digits than the file, never with fewer, before or after the decimal point.
+- **Parquet, at each query.** `query` first reads the footer of each file and refuses a declared column that is absent or of another
+  type. The [Parquet reader](../legio-dataset-parquet/README.md) returns a time, a timestamp, a UUID or an unsigned integer
+  in its raw form, and does not read lists, maps and structs: these columns are refused. Only the columns the query needs
+  are read, even if the `ParquetSource` asks for others. `COUNT(*)` reads the smallest one. The query reads the checked
+  files: a file added later is ignored. This check does not apply to a custom source that wraps a
   `ParquetSource`.
-- **JDBC.** `JdbcSource` accepte les décimaux et les dates. La base n’envoie que les colonnes utiles à la requête et reçoit
-  une partie de la condition en paramètres. `query` ne se connecte pas à la base : une colonne déclarée d’un autre type que
-  le sien ne fait échouer la requête que si une de ses valeurs est lue. Déclarez ses vrais types.
-- **Map.** `withMap` lit les valeurs `Row` d’une map distribuée. La clé n’est pas une colonne : recopiez-la dans la
-  ligne si la requête en a besoin, et [dites quelle colonne la contient](#lecture-dune-map-par-clé).
-- **Map de valeurs simples.** `withMapEntries` donne une ligne par entrée : une colonne pour la clé, une pour la valeur.
-- **Map, colonnes déclarées pour tout le cluster.** `SqlMaps.of(legio).declare("clients", schéma)` partage les colonnes d’une map
-  avec tous les membres. [SQL Studio](../legio-console/README.md#sql-studio) la propose alors comme une table, et
-  `SqlMaps.of(legio).schema("clients")` rend le schéma à donner à `withMap`. Par défaut, renouvelez la déclaration à chaque démarrage.
-  Le [catalogue persistant](../legio-server/README.md#tables-gérées-et-écritures) permet de retrouver les définitions sur disque. Elle ne contrôle pas les lignes : une
-  requête échoue sur une ligne qui n’y correspond pas.
-- **CSV et sources maison.** Toute `DataSource<Row, ?>` convient si ses lignes ont les types déclarés.
+- **JDBC.** `JdbcSource` accepts decimals and dates. The database sends only the columns the query needs and receives
+  part of the condition as parameters. `query` does not connect to the database: a column declared with a type other than
+  its own makes the query fail only if one of its values is read. Declare its real types.
+- **Map.** `withMap` reads the `Row` values of a distributed map. The key is not a column: copy it into the
+  row if the query needs it, and [say which column holds it](#read-a-map-by-key).
+- **Map of simple values.** `withMapEntries` gives one row per entry: one column for the key, one for the value.
+- **Map, columns declared for the whole cluster.** `SqlMaps.of(legio).declare("clients", schema)` shares the columns of a map
+  with all members. [SQL Studio](../legio-console/README.md#sql-studio) then offers it as a table, and
+  `SqlMaps.of(legio).schema("clients")` returns the schema to give to `withMap`. By default, repeat the declaration at each startup.
+  The [persistent catalog](../legio-server/README.md#managed-tables-and-writes) finds the definitions again on disk. The declaration does not
+  check the rows: a query fails on a row that does not match it.
+- **CSV and custom sources.** Any `DataSource<Row, ?>` is suitable if its rows have the declared types.
 
-### Charger un fichier Parquet ou l’interroger directement
+### Load a Parquet file or query it directly
 
-Plusieurs nœuds peuvent lire un même fichier. Avec `byRowGroup()`, chaque groupe de lignes est lu par une tâche. Sans cette
-option, ou si le fichier n’a qu’un groupe, un seul nœud le lit en entier. Le résultat se charge ensuite dans une map :
+Several nodes can read the same file. With `byRowGroup()`, each row group is read by one task. Without this
+option, or if the file has only one group, a single node reads it whole. The result is then loaded into a map:
 
 ```java
 LegioSql file = LegioSql.on(Datasets.on(node))
-        .withTable("fichier", ParquetSource.of("legio:/data/ventes.parquet").byRowGroup());
-SqlDataset sales = file.query("SELECT id, ville, montant FROM fichier");
-sales.rows().keyBy(row -> row.get("id")).saveToMap("ventes");       // lignes réparties entre les nœuds
+        .withTable("sales_file", ParquetSource.of("legio:/data/sales.parquet").byRowGroup());
+SqlDataset sales = file.query("SELECT id, city, amount FROM sales_file");
+sales.rows().keyBy(row -> row.get("id")).saveToMap("sales");        // rows spread between the nodes
 
 SqlDataset summary = LegioSql.on(Datasets.on(node))
-        .withMap("ventes", sales.schema(), "ventes")                // colonnes trouvées dans le fichier
+        .withMap("sales", sales.schema(), "sales")                  // columns found in the file
         .query("""
-                SELECT ville, COUNT(*) AS nb, SUM(montant) AS total, AVG(montant) AS moyenne
-                FROM ventes
-                GROUP BY ville
+                SELECT city, COUNT(*) AS n, SUM(amount) AS total, AVG(amount) AS average
+                FROM sales
+                GROUP BY city
                 """);
 ```
 
-- **Charger** si plusieurs requêtes portent sur les mêmes données. Elles sont alors en mémoire, et chaque nœud agrège celles
-  qu’il détient. La clé doit être unique : deux lignes de même clé n’en laissent qu’une.
-- **Interroger le fichier** pour une seule requête, ou si les données ne tiennent pas dans la mémoire du cluster.
+- **Load** if several queries use the same data. The data is then in memory, and each node aggregates the rows
+  it holds. The key must be unique: two rows with the same key leave only one.
+- **Query the file** for a single query, or if the data does not fit in the memory of the cluster.
 
-La lecture est répartie entre les nœuds, mais une tâche ne tourne pas forcément sur le nœud qui stocke le fichier.
-La démo [`sql-parquet`](../docs/examples/demos.fr.md#synthèse-sql-dun-fichier-parquet) montre les deux façons sur trois nœuds :
+The read is spread between the nodes, but a task does not necessarily run on the node that stores the file.
+The [`sql-parquet`](../docs/examples/demos.md#sql-summary-of-a-parquet-file) demo shows both ways on three nodes:
 `./gradlew demo -Pdemo=sql-parquet`.
 
-### Filtres appliqués par la source
+### Filters applied by the source
 
-La condition est toujours réévaluée sur les lignes lues. La source en reçoit seulement ce qu’elle ne peut pas fausser,
-entre une colonne et un littéral du même genre :
+The condition is always evaluated again on the rows read. The source receives only the part of it that it cannot get
+wrong, between a column and a literal of the same kind:
 
-| Condition | Parquet | JDBC | Source maison |
+| Condition | Parquet | JDBC | Custom source |
 |---|---|---|---|
-| Nombre : `=`, `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `[NOT] IN` | oui | oui | oui |
-| Texte : `=`, `IN` | oui | oui | oui |
-| Texte : `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `NOT IN` | oui | non, l’ordre dépend de la collation | non |
-| Date | oui | oui | non |
-| `IS NULL`, `IS NOT NULL` | oui | oui | oui, sauf `IS NULL` sur une date |
-| Booléen, calcul, comparaison de deux colonnes, `IS [NOT] DISTINCT FROM`, `IS [NOT] TRUE` | non | non | non |
+| Number: `=`, `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `[NOT] IN` | yes | yes | yes |
+| Text: `=`, `IN` | yes | yes | yes |
+| Text: `<>`, `<`, `<=`, `>`, `>=`, `BETWEEN`, `NOT IN` | yes | no, the order depends on the collation | no |
+| Date | yes | yes | no |
+| `IS NULL`, `IS NOT NULL` | yes | yes | yes, except `IS NULL` on a date |
+| Boolean, computation, comparison of two columns, `IS [NOT] DISTINCT FROM`, `IS [NOT] TRUE` | no | no | no |
 
-`AND` transmet les parties possibles, `OR` seulement si toutes le sont. `NOT` suit les mêmes règles.
+`AND` passes on the parts that are possible, `OR` only if all of them are. `NOT` follows the same rules.
 
-Un fichier Parquet saute alors les groupes de lignes que leurs statistiques excluent. Les décimaux stockés en octets n’en ont
-pas de fiables, et `>`, `>=` ou `<>` sur un `DOUBLE` n’en saute aucun, car un `NaN` peut s’y cacher. L’effet
-dépend du tri des fichiers : une condition sur une colonne sans ordre lit tous les groupes.
+A Parquet file then skips the row groups that their statistics exclude. Decimals stored as bytes have no reliable
+statistics, and `>`, `>=` or `<>` on a `DOUBLE` skips no group, because a `NaN` can hide in it. The effect
+depends on how the files are sorted: a condition on a column without an order reads all the groups.
 
-`JdbcSource` peut transmettre à la base une condition [plus large](../legio-dataset-jdbc/README.md) que celle reçue.
+`JdbcSource` can pass to the database a condition [wider](../legio-dataset-jdbc/README.md) than the one it received.
 
-### Lecture d’une map par clé
+### Read a map by key
 
-Une requête parcourt toute la map et teste la condition sur chaque ligne. Elle ne lit que les entrées demandées quand la
-condition donne leur clé :
+A query scans the whole map and tests the condition on each row. It reads only the requested entries when the
+condition gives their key:
 
 ```java
 LegioSql orders = LegioSql.on(Datasets.on(node))
-        .withMap("orders", orderSchema, "orders", "id");            // id contient la clé de la map
+        .withMap("orders", orderSchema, "orders", "id");            // id holds the key of the map
 orders.query("SELECT city FROM orders WHERE id IN (?, ?)", List.of(12L, 40L));
 ```
 
-- **Conditions.** `clé = valeur`, `clé IN (…)`, ou plusieurs reliées par `OR`, seules ou avec d’autres conditions par `AND`.
-  La condition choisie est dans `pushed` de l’étape `Read` du [plan](#plan-dune-requête). Toutes restent testées sur les
-  lignes lues.
-- **La colonne contient la clé exacte**, dans la classe Java du [type](#types-et-valeurs) : `Long` pour un `BIGINT`,
-  `Integer` pour un `INTEGER`, un `BigDecimal` à l’échelle de la colonne pour un `DECIMAL`. Rien ne le contrôle : une ligne
-  rangée sous une autre clé manque au résultat.
-- **Tables gérées.** La clé primaire est reconnue par le [service JDBC](../legio-jdbc-server/README.md) et par SQL Studio,
-  sans rien déclarer.
-- **`withMapEntries`.** La clé est connue si sa colonne est un texte, une date ou un `DOUBLE`. Un nombre exact a plusieurs
-  formes possibles comme clé (`5`, `5L`, `5.00`) : la map est alors parcourue.
-- **Sinon, toute la map est lue** : plage de clés, clé `BOOLEAN`, clé comparée à un `DOUBLE` quand elle ne l’est pas,
-  condition qui contient un calcul capable d’échouer. Les index d’une map ne servent pas au SQL : ils ne portent pas sur les
-  colonnes d’un `Row`.
+- **Conditions.** `key = value`, `key IN (…)`, or several of them joined by `OR`, alone or with other conditions through `AND`.
+  The chosen condition is in `pushed` of the `Read` step of the [plan](#plan-of-a-query). All of them are still tested on the
+  rows read.
+- **The column holds the exact key**, in the Java class of the [type](#types-and-values): `Long` for a `BIGINT`,
+  `Integer` for an `INTEGER`, a `BigDecimal` at the scale of the column for a `DECIMAL`. Nothing checks it: a row
+  stored under another key is missing from the result.
+- **Managed tables.** The primary key is recognized by the [JDBC service](../legio-jdbc-server/README.md) and by SQL Studio,
+  with nothing to declare.
+- **`withMapEntries`.** The key is known if its column is a text, a date or a `DOUBLE`. An exact number has several
+  possible forms as a key (`5`, `5L`, `5.00`): the map is then scanned.
+- **Otherwise, the whole map is read**: range of keys, `BOOLEAN` key, key compared with a `DOUBLE` when it is not one,
+  condition that contains a computation that can fail. The indexes of a map do not serve SQL: they do not cover the
+  columns of a `Row`.
 
-## Dépendances et membres
+## Dependencies and members
 
-Calcite ajoute 45 jars et 29,2 Mo au membre qui appelle `query`. `legio-core` garde zéro dépendance. Les tâches
-utilisent uniquement `legio-sql` et la source. Un membre qui exécute sans planifier peut donc exclure
-`org.apache.calcite` de ses dépendances :
+Calcite adds 45 jars and 29.2 MB to the member that calls `query`. `legio-core` keeps zero dependencies. The tasks
+use only `legio-sql` and the source. A member that executes without planning can therefore exclude
+`org.apache.calcite` from its dependencies:
 
 ```kotlin
 implementation("io.fginc.legio:legio-sql:VERSION") { exclude(group = "org.apache.calcite") }
 ```
 
-Sur le chemin de modules, ajoutez `--add-modules com.fasterxml.jackson.databind` : Calcite n’est pas un module JPMS et
-ne déclare pas cette dépendance. Un membre sans Calcite doit utiliser le chemin de classes.
+On the module path, add `--add-modules com.fasterxml.jackson.databind`: Calcite is not a JPMS module and
+does not declare this dependency. A member without Calcite must use the classpath.
 
-## Plan d’une requête
+## Plan of a query
 
-`plan()` donne la liste des étapes, des tables vers le résultat. Ce sont celles que `rows()` exécutera : elles sont notées
-au moment où chaque opération est choisie.
+`plan()` gives the list of steps, from the tables to the result. These are the steps that `rows()` will run: they are
+recorded at the moment each operation is chosen.
 
 ```java
 for (SqlStep step : sql.query("""
-        SELECT city, COUNT(*) AS nb, SUM(amount) AS total
+        SELECT city, COUNT(*) AS n, SUM(amount) AS total
         FROM sales
         WHERE amount > 5 AND id + 1 > 3
         GROUP BY city
         HAVING SUM(amount) >= 10
         """).plan()) {
     switch (step) {
-        case SqlStep.Read read -> …        // sales ; colonnes id, city, amount ; amount > 5 à la source, id + 1 > 3 ensuite
-        case SqlStep.Group group -> …      // clé city ; COUNT(*), SUM(amount)
+        case SqlStep.Read read -> …        // sales; columns id, city, amount; amount > 5 at the source, id + 1 > 3 afterwards
+        case SqlStep.Group group -> …      // key city; COUNT(*), SUM(amount)
         case SqlStep.GroupFilter having -> … // SUM(amount) >= 10
-        case SqlStep.Result result -> …    // city, nb = COUNT(*), total = SUM(amount)
+        case SqlStep.Result result -> …    // city, n = COUNT(*), total = SUM(amount)
         case SqlStep.Join join -> …
         case SqlStep.Filter filter -> …
     }
 }
 ```
 
-| Étape | Contenu |
+| Step | Content |
 |---|---|
-| `Read` | La table, son nom dans la requête, les colonnes lues, les conditions transmises à la source (`pushed`) et celles que seul le cluster teste (`remaining`) |
-| `Join` | Le type, les tables de chaque côté, les égalités, les autres conditions du `ON`, et la stratégie : copier la gauche, copier la droite ou redistribuer |
-| `Filter` | Les conditions du `WHERE` testées après une jointure. Celles d’une seule table sont en général dans son `Read` |
-| `Group` | Les expressions du `GROUP BY` et les agrégats |
-| `GroupFilter` | Les conditions du `HAVING` |
-| `Result` | Le nom et l’expression de chaque colonne. Toujours la dernière étape |
+| `Read` | The table, its name in the query, the columns read, the conditions passed to the source (`pushed`) and those that only the cluster tests (`remaining`) |
+| `Join` | The type, the tables on each side, the equalities, the other conditions of the `ON`, and the strategy: copy the left, copy the right or redistribute |
+| `Filter` | The conditions of the `WHERE` tested after a join. Those on a single table are generally in its `Read` |
+| `Group` | The expressions of the `GROUP BY` and the aggregates |
+| `GroupFilter` | The conditions of the `HAVING` |
+| `Result` | The name and the expression of each column. Always the last step |
 
-- **Rien n’est omis.** Ces étapes couvrent tout le SQL pris en charge. Le reste (`ORDER BY`, `LIMIT`, `DISTINCT`, `UNION`,
-  sous-requêtes, fenêtres) est refusé par `query`.
-- **Expressions.** Un texte proche du SQL, à lire et non à réexécuter. Il montre ce qui est calculé : `BETWEEN` devient deux
-  comparaisons, `NULLIF` un `CASE`, et une conversion implicite un `CAST`. Avec plusieurs tables, une colonne porte le nom de
-  la sienne : `s.shop`.
-- **Condition dans les deux listes.** Une source peut ne recevoir qu’une forme plus large de la condition. Cette forme est
-  dans `pushed`, la condition entière dans `remaining`.
-- **Numéro d’étape.** `stage()` est le numéro de `Stage` dans `rows().explain()`. Il est absent, faute de certitude, avec une
-  jointure ou un agrégat sans `GROUP BY`.
-- **Stratégie d’une jointure.** C’est le choix fait avant l’exécution. Une copie qui se révèle trop grande est remplacée par
-  une redistribution, sans que le plan le montre.
+- **Nothing is left out.** These steps cover all the supported SQL. The rest (`ORDER BY`, `LIMIT`, `DISTINCT`, `UNION`,
+  subqueries, windows) is refused by `query`.
+- **Expressions.** A text close to SQL, to read and not to run again. It shows what is computed: `BETWEEN` becomes two
+  comparisons, `NULLIF` a `CASE`, and an implicit conversion a `CAST`. With several tables, a column carries the name of
+  its own: `s.shop`.
+- **Condition in both lists.** A source may receive only a wider form of the condition. This form is
+  in `pushed`, the whole condition in `remaining`.
+- **Stage number.** `stage()` is the number of the `Stage` in `rows().explain()`. It is absent, for lack of certainty, with a
+  join or an aggregate without `GROUP BY`.
+- **Strategy of a join.** This is the choice made before execution. A copy that turns out to be too large is replaced by
+  a redistribution, and the plan does not show it.
 
-## Limites
+## Limits
 
-- Les tables sont jointes dans l’ordre écrit. Le seul choix de plan est la [copie d’une petite table](#jointures).
-- Une petite table qui dépasse sa limite fait échouer la requête, au lieu de la relancer, dans deux cas rares : le membre
-  qui l’a lancée est tombé pendant une écriture, ou un puits a déjà reçu des lignes quand la table, relue après la perte
-  d’un membre, a grossi.
-- Une source maison rend toutes les colonnes de la ligne.
-- Une base JDBC envoie toutes les lignes qui passent la condition : elle ne calcule ni agrégat, ni jointure, ni
-  `COUNT(*)`. Pour les lui confier, utilisez `JdbcSource.query(...)`.
-- Un groupe de lignes Parquet est lu en entier dès qu’une de ses lignes peut convenir : les index de pages ne sont pas
-  utilisés.
-- Le pied de chaque fichier Parquet est relu à chaque requête.
-- Une map est lue partition par partition pendant que les écritures continuent, sans instantané global. Jointe à
-  elle-même, elle est lue deux fois.
-- Le [pilote JDBC](../legio-jdbc/README.md) lit les maps déclarées dans `SqlMaps` et autorisées par le
-  [service JDBC](../legio-jdbc-server/README.md). HTTP, la CLI et Python ne donnent pas accès au SQL.
+- The tables are joined in the order written. The only plan choice is the [copy of a small table](#joins).
+- A small table that exceeds its limit makes the query fail, instead of starting it again, in two rare cases: the member
+  that started it went down during a write, or a sink has already received rows when the table, read again after the loss
+  of a member, has grown.
+- A custom source returns all the columns of the row.
+- A JDBC database sends all the rows that pass the condition: it computes no aggregate, no join and no
+  `COUNT(*)`. To give it this work, use `JdbcSource.query(...)`.
+- A Parquet row group is read whole as soon as one of its rows may match: the page indexes are not
+  used.
+- The footer of each Parquet file is read again at each query.
+- A map is read partition by partition while writes continue, without a global snapshot. Joined with
+  itself, it is read twice.
+- The [JDBC driver](../legio-jdbc/README.md) reads the maps declared in `SqlMaps` and allowed by the
+  [JDBC service](../legio-jdbc-server/README.md). HTTP, the CLI and Python give no access to SQL.
 
-Calcite planifie et Dataset exécute : l’[architecture](../ARCHITECTURE.md#sql) décrit cette séparation.
+Calcite plans and Dataset executes: the [architecture](../docs/ARCHITECTURE.md#sql) describes this separation.

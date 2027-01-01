@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](ring-buffer.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](ring-buffer.fr.md)
 
 <!-- Keep in sync with ring-buffer.fr.md. -->
 
@@ -139,6 +139,6 @@ entry and sends it to each backup. A buffer that holds 1 MiB moves about 1 MiB p
 ## Over HTTP
 
 Nuntius uses the capability `ringbuffer/1`, which the server [announces](maps.md#capabilities-of-a-server). A server
-that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#structures-distribuées)
+that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#distributed-structures)
 follow the rights given to the exact name: `read=readings` for `read` and `bounds`, `rw=readings` for `add`.
 The Python client offers the same operations with `ring_buffer("readings", 1000)`.

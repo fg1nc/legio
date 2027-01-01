@@ -6,7 +6,7 @@ Legio partage des données et exécute des calculs entre des processus Java. Pou
 
 Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.dev](https://docs.getlegio.dev/)**.
 
-[English](README.md) · **[Lancer un premier cluster →](guides/getting-started.fr.md)** · [Démarrage rapide](../README.fr.md) · [Référence du projet](../REFERENCE.fr.md) · [Feuille de route](../ROADMAP.md) · [Exemples](examples/demos.fr.md) · [Contribuer](../CONTRIBUTING.fr.md)
+[English](README.md) · **[Lancer un premier cluster →](guides/getting-started.fr.md)** · [Démarrage rapide](../README.fr.md) · [Référence du projet](REFERENCE.fr.md) · [Feuille de route](ROADMAP.fr.md) · [Exemples](examples/demos.fr.md) · [Contribuer](CONTRIBUTING.fr.md)
 
 ## Choisir un parcours
 
@@ -73,24 +73,24 @@ Les réglages, les garanties et les limites de chaque fonction, sans parcours gu
 | fichiers répartis en blocs | [Fichiers](reference/files.fr.md) |
 | services activés par membre, contrats et reprise d’un travail | [Services et capacités des membres](reference/member-capabilities.fr.md) |
 
-La [référence du projet](../REFERENCE.fr.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.
+La [référence du projet](REFERENCE.fr.md) garde la vue d’ensemble : fonctionnalités, modules, installation et limites connues.
 
 ## Références par composant
 
-- **Accéder au cluster** avec la [console embarquée](../legio-console/README.md), le [client en ligne de commande](../legio-cli/README.md) ou le [serveur HTTP](../legio-server/README.md).
-- **Intégrer Legio à une application** avec le [starter Spring Boot](../legio-spring-boot-starter/README.md).
-- **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.md), [Parquet](../legio-dataset-parquet/README.md), [JDBC](../legio-dataset-jdbc/README.md) et [Kafka](../legio-stream-kafka/README.md).
-- **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.md).
-- **Exploiter** le [chart Helm](../charts/legio/README.md), les [métriques](../legio-metrics/README.md) et leur [envoi vers Grafana](guides/metrics-grafana.fr.md), les [traces](guides/traces-grafana.fr.md) et les [logs dans Grafana](guides/logs-grafana.fr.md).
-- **Évaluer les garanties** avec les [limites connues](../REFERENCE.fr.md#limites-connues) et le [banc de pannes](../legio-chaos/README.md).
+- **Accéder au cluster** avec la [console embarquée](../legio-console/README.fr.md), le [client en ligne de commande](../legio-cli/README.fr.md) ou le [serveur HTTP](../legio-server/README.fr.md).
+- **Intégrer Legio à une application** avec le [starter Spring Boot](../legio-spring-boot-starter/README.fr.md).
+- **Lire et écrire des données externes** avec [CSV](../legio-dataset-csv/README.fr.md), [Parquet](../legio-dataset-parquet/README.fr.md), [JDBC](../legio-dataset-jdbc/README.fr.md) et [Kafka](../legio-stream-kafka/README.fr.md).
+- **Interroger des datasets en SQL** avec [`legio-sql`](../legio-sql/README.fr.md).
+- **Exploiter** le [chart Helm](../charts/legio/README.fr.md), les [métriques](../legio-metrics/README.fr.md) et leur [envoi vers Grafana](guides/metrics-grafana.fr.md), les [traces](guides/traces-grafana.fr.md) et les [logs dans Grafana](guides/logs-grafana.fr.md).
+- **Évaluer les garanties** avec les [limites connues](REFERENCE.fr.md#limites-connues) et le [banc de pannes](../legio-chaos/README.fr.md).
 
 ## Versions et évolution du projet
 
 Les guides suivent le code de la branche consultée. Pour une version publiée, consultez
 les guides du tag correspondant.
 
-- **Suivre les changements** dans le [journal des versions](../CHANGELOG.md).
+- **Suivre les changements** dans le [journal des versions](CHANGELOG.fr.md).
 - **Transférer des données persistantes** avec la [sauvegarde et la restauration](guides/persistence.fr.md).
-- **Comprendre les choix techniques** avec l’[architecture](../ARCHITECTURE.md) et les
-  [mesures de performances](../scripts/performance/README.md).
-- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularity.md).
+- **Comprendre les choix techniques** avec l’[architecture](ARCHITECTURE.fr.md) et les
+  [mesures de performances](../scripts/performance/README.fr.md).
+- **Comprendre la modularité du cœur** avec les [règles de modularité](guidelines/modularity.fr.md).

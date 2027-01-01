@@ -1,18 +1,22 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-workflow
 
-Ce module enchaîne des étapes Batch et Dataset en un workflow que le cluster mène jusqu’au bout, même si des membres
-s’arrêtent. Les branches indépendantes avancent en même temps, et une étape terminée n’est jamais refaite. Des étapes
-d’export écrivent les résultats dans une base ou dans des fichiers, une seule fois.
+[Français](README.fr.md)
 
-Pour le suivre pas à pas, voir le [guide des workflows](../docs/guides/workflows.fr.md).
+This module chains Batch and Dataset steps into a workflow that the cluster runs to the end, even if members
+stop. Independent branches move forward at the same time, and a finished step is never done again. Export
+steps write the results to a database or to files, only once.
 
-Ajoutez `io.fginc.legio:legio-workflow` à la même version que Legio. Le module apporte
-[`legio-batch`](../legio-batch/README.md) et [`legio-dataset-client`](../legio-dataset-client/README.md).
+To follow it step by step, see the [workflow guide](../docs/guides/workflows.md).
 
-## Définir un workflow
+Add `io.fginc.legio:legio-workflow` at the same version as Legio. The module brings in
+[`legio-batch`](../legio-batch/README.md) and [`legio-dataset-client`](../legio-dataset-client/README.md).
 
-Une étape est un record nommé. Ses composants sont ses paramètres. Ceux de type `Output<K, V>` sont les entrées et les
-étapes qu’elle lit : c’est la seule déclaration des dépendances.
+## Define a workflow
+
+A step is a named record. Its components are its parameters. Those of type `Output<K, V>` are the inputs and the
+steps that it reads: this is the only declaration of the dependencies.
 
 ```java
 record Scenario(long seed, Output<String, Position> positions) implements BatchTask<Double> {
@@ -32,8 +36,8 @@ record Exposure(Output<String, Position> positions) implements DatasetTask<Strin
 }
 ```
 
-Le code et les entrées sont figés par `DurableBatches`, comme pour un
-[lot durable](../legio-batch/README.md#figer-le-code-et-les-entrées).
+The code and the inputs are frozen by `DurableBatches`, as for a
+[durable batch](../legio-batch/README.md#freeze-the-code-and-the-inputs).
 
 ```java
 var code = batches.freezeCode(Path.of("risk-v7.jar"));
@@ -47,45 +51,46 @@ workflow.batch("report", 0, 100, new Report(losses, stressed), credits);
 Workflow close = workflow.build();
 ```
 
-`losses` et `stressed` ne dépendent pas l’une de l’autre. `report` lit les deux. La sortie d’une étape Batch a l’indice
-pour clé et le résultat pour valeur.
+`losses` and `stressed` do not depend on each other. `report` reads both. The output of a Batch step has the index
+as its key and the result as its value.
 
-Une étape Dataset se déclare de même par `workflow.dataset("exposure", new Exposure(positions))`. Sa sortie est
-l’ensemble des entrées du dataset rendu par `plan`, chaque clé une seule fois. Zéro entrée est une sortie valable.
-Une étape lit de la même façon la sortie d’une étape Batch, celle d’une étape Dataset et une entrée figée.
+You declare a Dataset step in the same way, with `workflow.dataset("exposure", new Exposure(positions))`. Its output is
+the set of entries of the dataset returned by `plan`, each key only once. Zero entries is a valid output.
+A step reads the output of a Batch step, the output of a Dataset step and a frozen input in the same way.
 
-**Indices en échec.** Un seul indice en échec fait échouer l’étape Batch. Pour en tolérer, donnez leur nombre en
-dernier argument : `workflow.batch("losses", 0, 100_000, task, credits, 50)`. Un indice toléré n’a pas de ligne dans
-ce que lisent les étapes suivantes. Dès que le nombre est dépassé, l’étape échoue sans attendre la fin du lot.
+**Failed indexes.** A single failed index makes the Batch step fail. To tolerate some, give their number as the
+last argument: `workflow.batch("losses", 0, 100_000, task, credits, 50)`. A tolerated index has no row in
+what the next steps read. As soon as the number is exceeded, the step fails without waiting for the end of the batch.
 
-## Lire des données hors du cluster
+## Read data outside the cluster
 
-Une étape Dataset ou d’export peut lire des fichiers ou une table, sans passer par une map. Créez la source dans `plan`
-ou `rows`, avec une adresse et un mot de passe connus des membres :
+A Dataset or export step can read files or a table, without going through a map. Create the source in `plan`
+or `rows`, with an address and a password that the members know:
 
 ```java
 record Sales(String day) implements DatasetTask<String, Double> {
     @Override
     public KeyedDataset<String, Double> plan(DatasetInputs in) {
-        return in.read(SalesFiles.of(day)) // une DataSource de votre application
+        return in.read(SalesFiles.of(day)) // a DataSource of your application
                 .toKeyed(row -> (String) row.get("city"), row -> (Double) row.get("amount"))
                 .reduceByKey(Double::sum);
     }
 }
 ```
 
-- Une étape reprise relit les données. Une fois l’étape finie, les suivantes lisent sa sortie : les données peuvent
-  changer ou disparaître.
-- La clé de l’étape ne couvre pas le contenu lu. Mettez une date ou une version dans les paramètres quand il change.
-- Toutes les classes de la source doivent être dans le code figé.
+- A resumed step reads the data again. Once the step is finished, the next ones read its output: the data can
+  change or disappear.
+- The key of the step does not cover the content it reads. Put a date or a version in the parameters when the
+  content changes.
+- All the classes of the source must be in the frozen code.
 
-Pour lire, filtrer, totaliser et écrire sans code Java, décrivez le workflow dans un
-[fichier YAML](../legio-workflow-yaml/README.md).
+To read, filter, add up and write without Java code, describe the workflow in a
+[YAML file](../legio-workflow-yaml/README.md).
 
-## Exporter un résultat
+## Export a result
 
-Une étape d’export écrit des lignes hors du cluster. Le workflow ne connaît que le nom de la destination. L’adresse et
-le mot de passe restent sur les membres.
+An export step writes rows outside the cluster. The workflow knows only the name of the destination. The address and
+the password stay on the members.
 
 ```java
 record ReportRows(Output<String, Double> report) implements ExportTask {
@@ -100,7 +105,7 @@ var report = workflow.dataset("report", new Report(losses, exposure));
 workflow.export("publish", new ReportRows(report), "reporting", "daily_risk");
 ```
 
-La destination est une classe de votre application, présente sur tous les membres qui calculent :
+The destination is a class of your application, present on all the members that compute:
 
 ```java
 public final class Reporting implements ExportDestination {
@@ -121,65 +126,68 @@ public final class Reporting implements ExportDestination {
 }
 ```
 
-Nommez-la dans `META-INF/services/io.fginc.legio.spi.Connector`, ou dans une clause `provides` si votre application est un
-module Java. Elle n’a pas à être dans le code figé. `open` reçoit le dernier argument de `export` : refusez-y les
-cibles inattendues par une `IllegalArgumentException`. Cette cible est gardée sur disque et visible dans la
-définition : n’y mettez jamais de mot de passe.
+Name it in `META-INF/services/io.fginc.legio.spi.Connector`, or in a `provides` clause if your application is a
+Java module. It does not have to be in the frozen code. `open` receives the last argument of `export`: refuse
+unexpected targets there with an `IllegalArgumentException`. This target is kept on disk and visible in the
+definition: never put a password in it.
 
-`open` peut rendre un [`JdbcSink`](../legio-dataset-jdbc/README.md), un [`CsvSink`](../legio-dataset-csv/README.md),
-un [`ParquetSink`](../legio-dataset-parquet/README.md) ou votre propre `DataSink`, qui doit alors être
-[répétable](../legio-dataset-client/README.md). Pour des fichiers, donnez un dossier que tous les membres partagent, et un
-dossier nouveau pour chaque export. Donnez aussi une durée limite à vos connexions : une base qui ne répond pas
-occupe une place de calcul.
+`open` can return a [`JdbcSink`](../legio-dataset-jdbc/README.md), a [`CsvSink`](../legio-dataset-csv/README.md),
+a [`ParquetSink`](../legio-dataset-parquet/README.md) or your own `DataSink`, which must then be
+[repeatable](../legio-dataset-client/README.md). For files, give a directory that all the members share, and a
+new directory for each export. Also give your connections a timeout: a database that does not answer
+occupies a compute slot.
 
-### Ce qui est garanti
+### What is guaranteed
 
-Les lignes d’un export viennent d’un seul calcul et sont écrites par un seul membre : une transaction, ou un fichier
-montré par un renommage. Un export recommencé garde son identifiant, donné par `child` dans `status`, et la destination
-reconnaît ce qu’elle a déjà.
+The rows of an export come from a single computation and are written by a single member: one transaction, or one
+file made visible by a rename. An export that starts again keeps its identifier, given by `child` in `status`, and
+the destination recognizes what it already has.
 
-| Moment | Ce que voit un lecteur de la destination |
+| Moment | What a reader of the destination sees |
 | --- | --- |
-| Avant la fin de l’export | Rien, puis toutes les lignes d’un coup. Jamais une partie |
-| Arrêt d’un membre ou de tous, à n’importe quel moment | Le même résultat après la reprise : toutes les lignes, une fois |
-| Étape `SUCCEEDED` | Toutes les lignes, une fois |
-| Étape `FAILED` ou `CANCELLED`, ou workflow annulé | Rien ou toutes les lignes : la réponse de la destination a pu se perdre. Cherchez `child` dans `legio_commits` ou dans `_SUCCESS` |
+| Before the end of the export | Nothing, then all the rows at once. Never a part |
+| One member or all of them stop, at any moment | The same result after the resumption: all the rows, once |
+| Step `SUCCEEDED` | All the rows, once |
+| Step `FAILED` or `CANCELLED`, or workflow canceled | Nothing or all the rows: the response of the destination may have been lost. Look for `child` in `legio_commits` or in `_SUCCESS` |
 
-La garantie s’arrête là :
+The guarantee stops there:
 
-- **Un autre identifiant de workflow est un autre export.** Celui d’un workflow [effacé puis soumis à
-  nouveau](#effacer-un-workflow) reste le même. Avant de refaire sous un autre nom un workflow en échec ou
-  annulé, vérifiez que la destination n’a pas déjà les lignes. À l’inverse, le même workflow soumis à un autre cluster
-  sous le même identifiant n’écrit rien de plus.
-- **La mémoire est dans la destination.** N’effacez pas les lignes de `legio_commits`, ni `_SUCCESS`, tant que le workflow
-  peut reprendre. Une base restaurée à une date antérieure perd l’export, et l’étape reste `SUCCEEDED`.
-- **Plusieurs exports ne forment pas une transaction.** L’un peut être visible avant l’autre.
-- **La base doit être transactionnelle**, table des marques comprise.
-- **L’ordre des lignes n’est pas gardé.**
-- **Un export qui remplace un répertoire** (`overwriting()`) laisse l’ancien résultat jusqu’à ce que le nouveau soit
-  écrit. Un calcul qui échoue ne change donc rien. Au moment du remplacement, le répertoire est vide un court instant.
+- **Another workflow identifier is another export.** The identifier of the export of a workflow [deleted, then
+  submitted again](#delete-a-workflow) stays the same. Before you redo a failed or canceled workflow under another
+  name, check that the destination does not already have the rows. Conversely, the same workflow submitted to
+  another cluster under the same identifier writes nothing more.
+- **The memory is in the destination.** Do not delete the rows of `legio_commits`, or `_SUCCESS`, as long as the
+  workflow can resume. A database restored to an earlier date loses the export, and the step stays `SUCCEEDED`.
+- **Several exports do not form one transaction.** One can be visible before the other.
+- **The database must be transactional**, including the marks table.
+- **The order of the rows is not kept.**
+- **An export that replaces a directory** (`overwriting()`) leaves the old result until the new one is written. So a
+  computation that fails changes nothing. At the moment of the replacement, the directory is empty for a short
+  instant.
 
-Rien ne lit la sortie d’un export. Pour faire suivre un export d’un calcul, faites deux workflows. Pour un très gros
-volume, déclarez plusieurs exports, chacun avec une partie des lignes.
+Nothing reads the output of an export. To run a computation after an export, make two workflows. For a very large
+volume, declare several exports, each with a part of the rows.
 
-### Quand la destination ne répond pas
+### When the destination does not answer
 
-L’étape reste `RUNNING` et recommence, avec des pauses qui montent à une minute, sans limite de temps. `error` dit
-pourquoi. Une base arrêtée dix minutes ne fait donc pas perdre le calcul. Réparez-la, ou annulez le workflow.
+The step stays `RUNNING` and tries again, with pauses that grow up to one minute, without a time limit. `error` says
+why. So a database that is down for ten minutes does not lose the computation. Repair it, or cancel the workflow.
 
-L’étape échoue aussitôt si la destination refuse par une `IllegalStateException` ou une `IllegalArgumentException` : dossier déjà
-occupé, cible inattendue. Elle échoue aussi si le calcul d’une ligne lance une exception ; cette tentative n’écrit alors rien.
+The step fails at once if the destination refuses with an `IllegalStateException` or an `IllegalArgumentException`:
+directory already taken, unexpected target. It also fails if the computation of a row throws an exception; this
+attempt then writes nothing.
 
-`error` ne montre que les classes des exceptions de la destination, car leurs messages contiennent parfois une adresse ou
-un mot de passe. Pour en dire plus, rendez un texte sans secret dans `describe`. Pour garder le détail, écrivez-le dans
-le journal de votre application à cet endroit.
+`error` shows only the classes of the exceptions of the destination, because their messages sometimes contain an
+address or a password. To say more, return a text without secrets in `describe`. To keep the details, write them to
+the log of your application at that point.
 
-## Exécuter un workflow
+## Run a workflow
 
-Activez `Workflows.COORDINATION` sur tous les membres qui calculent, et donnez-leur ce module. Pour des étapes Dataset
-ou d’export, activez aussi `Datasets.SERVICE` et ajoutez [`legio-dataset`](../legio-dataset/README.md). Le reste suit les règles
-d’un [lot durable](../legio-batch/README.md#figer-le-code-et-les-entrées) : trois votants CP fixes sur trois machines déclarées, et des
-écritures sur disque avant chaque réponse. Une seule famille de maps est à rendre persistante, celle des objets figés.
+Turn on `Workflows.COORDINATION` on all the members that compute, and give them this module. For Dataset or export
+steps, also turn on `Datasets.SERVICE` and add [`legio-dataset`](../legio-dataset/README.md). The rest follows
+the rules of a [durable batch](../legio-batch/README.md#freeze-the-code-and-the-inputs): three fixed CP voters on
+three declared machines, and writes to disk before each response. You have a single family of maps to make
+persistent, that of the frozen objects.
 
 ```java
 LegioConfig.builder()
@@ -195,7 +203,7 @@ LegioConfig.builder()
 var workflows = Workflows.on(node, "risk-objects");
 WorkflowReceipt receipt = workflows.submit(close);
 
-// Plus tard, depuis n’importe quel membre
+// Later, from any member
 WorkflowStatus status = workflows.status("close-2026-12-24");
 status.steps().forEach(step ->
         System.out.println(step.name() + " " + step.state() + " " + step.attempts() + " " + step.error()));
@@ -205,206 +213,212 @@ if (status.state() == WorkflowStatus.State.SUCCEEDED) {
 }
 ```
 
-| Appel | Règle |
+| Call | Rule |
 | --- | --- |
-| `submit` | La même demande rend le même reçu, depuis tout membre et même une fois le workflow fini. Un autre code, une autre entrée ou une autre étape sous le même identifiant est refusé par une `JobRefusedException` de motif `CONFLICT` : prenez un nouvel identifiant, ou effacez l’ancien workflow |
-| `status` | L’état du workflow et, pour chaque étape, son état, l’identifiant de son lot ou de son export (`null` pour une étape Dataset), le nombre de tentatives, l’erreur et la map de sortie. `null` si le workflow est inconnu |
-| `history` | Ce qui s’est passé et quand : voir [Comprendre une exécution](#comprendre-une-exécution). `null` si le workflow est inconnu |
-| `cancel` | L’annulation est enregistrée avant tout, puis les calculs en cours s’arrêtent, en quelques secondes. Elle tient après un arrêt complet. Un export en cours s’annule aussi, mais il peut encore aboutir quelques secondes : l’étape est alors `CANCELLED` et les lignes sont dans la destination. Rend `false` si le workflow est inconnu ou déjà terminé |
-| `forget` | Efface un workflow réussi, en échec ou annulé, avec tout ce que ses étapes ont écrit dans le cluster. Lance une `IllegalStateException` tant qu’il n’est pas terminé. Rend `false` s’il n’y a rien à effacer. Voir [ci-dessous](#effacer-un-workflow) |
+| `submit` | The same request returns the same receipt, from any member and even once the workflow is finished. Other code, another input or another step under the same identifier is refused with a `JobRefusedException` whose reason is `CONFLICT`: take a new identifier, or delete the old workflow |
+| `status` | The state of the workflow and, for each step, its state, the identifier of its batch or of its export (`null` for a Dataset step), the number of attempts, the error and the output map. `null` if the workflow is unknown |
+| `history` | What happened and when: see [Understand a run](#understand-a-run). `null` if the workflow is unknown |
+| `cancel` | The cancellation is recorded before anything else, then the running computations stop, within a few seconds. It holds after a full stop. An export in progress is canceled too, but it can still succeed for a few seconds: the step is then `CANCELLED` and the rows are in the destination. Returns `false` if the workflow is unknown or already finished |
+| `forget` | Deletes a succeeded, failed or canceled workflow, with everything that its steps wrote in the cluster. Throws an `IllegalStateException` as long as it is not finished. Returns `false` if there is nothing to delete. See [below](#delete-a-workflow) |
 
-Une `UnknownOutcomeException` dit que la réponse s’est perdue : refaites le même appel.
+An `UnknownOutcomeException` says that the response was lost: make the same call again.
 
-Tout membre qui a le service peut suivre, annuler et effacer tous les workflows. Ne modifiez jamais une map de sortie.
+Any member that has the service can follow, cancel and delete all the workflows. Never modify an output map.
 
-### États
+### States
 
-| Étape | Sens |
+| Step | Meaning |
 | --- | --- |
-| `PENDING` | Attend les étapes qu’elle lit, ou une place : 32 étapes au plus avancent en même temps dans un workflow |
-| `RUNNING` | Son calcul est lancé. `error` dit ce qu’elle attend, par exemple une machine absente ou une base arrêtée |
-| `SUCCEEDED` | Sa sortie est complète et ne changera plus. Export : les lignes sont dans la destination |
-| `FAILED` | Batch : trop d’indices en échec, ou lot en échec. `error` nomme un indice et son exception. Dataset : votre code a lancé une exception, ou le cluster a fait échouer trois tentatives. Export : de même, ou la destination a refusé |
-| `BLOCKED` | Une étape qu’elle lit, directement ou non, a échoué. `error` la nomme |
-| `CANCELLED` | Le workflow a été annulé avant sa fin |
+| `PENDING` | Waits for the steps that it reads, or for a place: at most 32 steps move forward at the same time in a workflow |
+| `RUNNING` | Its computation is started. `error` says what it waits for, for example an absent machine or a stopped database |
+| `SUCCEEDED` | Its output is complete and will no longer change. Export: the rows are in the destination |
+| `FAILED` | Batch: too many failed indexes, or a failed batch. `error` names an index and its exception. Dataset: your code threw an exception, or the cluster made three attempts fail. Export: the same, or the destination refused |
+| `BLOCKED` | A step that it reads, directly or not, failed. `error` names it |
+| `CANCELLED` | The workflow was canceled before its end |
 
-Une étape en échec ne bloque que ce qui la lit : les autres branches vont au bout, puis le workflow passe à `FAILED`.
-Un workflow en échec ou annulé ne repart pas. Pour le refaire, soumettez-le sous un autre identifiant, ou
-effacez-le d’abord.
+A failed step blocks only what reads it: the other branches go to the end, then the workflow becomes `FAILED`.
+A failed or canceled workflow does not start again. To redo it, submit it under another identifier, or
+delete it first.
 
-### Comprendre une exécution
+### Understand a run
 
-`workflows.history("close-2026-12-24")` rend les faits datés de l’exécution, pendant et après elle. Ils
-suffisent pour dessiner la chronologie, expliquer les attentes et comparer deux workflows. Ils sont écrits avec l’état
-du workflow : ils survivent à un arrêt complet et disparaissent avec lui.
+`workflows.history("close-2026-12-24")` returns the dated facts of the run, during it and after it. They
+are enough to draw the timeline, explain the waits and compare two workflows. They are written with the state
+of the workflow: they survive a full stop and disappear with that state.
 
-| Fait | Contenu |
+| Fact | Content |
 | --- | --- |
-| Étape | Ce qu’elle lit, sa clé, son début, sa fin, ses tentatives et ce qu’elle a consommé |
-| `TAKEOVER` | Le nouveau conducteur, pourquoi l’ancien ne conduit plus, et l’intervalle où personne ne conduisait. Un arrêt complet se voit ainsi |
-| `WAIT` | Une étape retenue une seconde ou plus : lot en file ou en pause, votants ou copies qui ne répondent pas, destination muette, nouvel essai après une erreur du cluster |
-| `FAILURE` | Des tentatives en échec : leur nombre, la dernière, la cause et la classe de l’exception |
-| `CANCELLATION` | Le membre à qui l’annulation a été demandée |
+| Step | What it reads, its key, its start, its end, its attempts and what it consumed |
+| `TAKEOVER` | The new driver, why the old one no longer drives, and the interval when nobody was driving. This is how a full stop shows |
+| `WAIT` | A step held back for one second or more: batch queued or paused, voters or copies that do not answer, silent destination, new attempt after a cluster error |
+| `FAILURE` | Failed attempts: their number, the last one, the cause and the class of the exception |
+| `CANCELLATION` | The member that was asked for the cancellation |
 
-- **Consommation.** Une étape Batch donne ses indices calculés et en échec, toutes tentatives comprises. Une étape Dataset
-  ou d’export donne, pour sa dernière tentative, les entrées écrites, les tâches et celles relancées, le temps passé dans les
-  phases et les octets échangés. `-1` veut dire non mesuré. Le processeur et la mémoire ne sont pas mesurés par étape.
-- **Ce que l’exploitation peut lire.** Ni les données, ni les paramètres d’une tâche Java, ni les messages d’exception : le
-  message reste dans `status`. Un workflow décrit dans un fichier garde en plus ce fichier et les valeurs de ses
-  paramètres, dans `source` : n’y mettez aucun mot de passe.
-- **Taille bornée.** Un workflow garde ses 300 derniers événements, et l’étape la plus bavarde perd d’abord les siens.
-  `dropped` compte les événements perdus. Des échecs de même cause qui se suivent n’en font qu’un.
-- **Précision.** Les heures sont celles du membre qui conduit, et ne reculent jamais. Une attente ou un échec est écrit
-  avec la décision suivante, trois secondes plus tard au plus : la perte du conducteur entre les deux l’efface.
+- **Consumption.** A Batch step gives its computed and failed indexes, all attempts included. A Dataset or export
+  step gives, for its last attempt, the entries written, the tasks and those that were restarted, the time spent in
+  the phases and the bytes exchanged. `-1` means not measured. CPU and memory are not measured per step.
+- **What operators can read.** Not the data, not the parameters of a Java task, not the exception messages: the
+  message stays in `status`. A workflow described in a file also keeps this file and the values of its
+  parameters, in `source`: put no password in them.
+- **Bounded size.** A workflow keeps its last 300 events, and the noisiest step loses its own first.
+  `dropped` counts the lost events. Consecutive failures with the same cause count as one.
+- **Precision.** The times are those of the member that drives, and never go backward. A wait or a failure is written
+  with the next decision, at most three seconds later: losing the driver between the two erases it.
 
-- **Avant la 0.11.0.** Un workflow soumis avec la 0.10.0 reste lisible. Ses dates manquantes sont `null`, car cette version ne
-  les notait pas.
+- **Before 0.11.0.** A workflow submitted with 0.10.0 is still readable. Its missing dates are `null`, because that
+  version did not record them.
 
-La page **Workflows** du serveur et de la console montre ces faits : le graphe, la chronologie, ce qui a pris du
-temps, la comparaison de deux workflows et le déroulé pas à pas. [La parcourir](../docs/guides/workflows.fr.md#voir-lexécution).
+The **Workflows** page of the server and of the console shows these facts: the graph, the timeline, what took time,
+the comparison of two workflows and the step-by-step replay. [Tour of the
+page](../docs/guides/workflows.md#see-the-run).
 
-`GET /api/observatory/workflows` donne les mêmes faits, avec le fichier sous `file`, à l’exploitation, et `?id=close-2026-12-24` un seul workflow, avec
-les droits du [suivi des lots durables](../legio-server/README.md#jobs-dataset-et-suivi-des-étapes). La liste commence par
-les workflows en cours, puis suit l’ordre décroissant des identifiants, 200 au plus. Un membre qui a le service répond :
-le serveur et la console n’ont pas besoin de ce module.
+`GET /api/observatory/workflows` gives operators the same facts, with the file under `file`, and
+`?id=close-2026-12-24` gives a single workflow, with the rights of the [durable batch
+tracking](../legio-server/README.md#dataset-jobs-and-stage-tracking). The list starts with the running
+workflows, then follows the descending order of the identifiers, 200 at most. A member that has the service answers:
+the server and the console do not need this module.
 
-### Pannes
+### Failures
 
-- **Perte du membre qui conduit.** Un seul membre conduit un workflow. S’il quitte le cluster, un autre prend le relais
-  en quelques secondes. S’il reste mais ne donne plus signe, le relais a lieu après dix secondes. L’ancien ne
-  peut alors plus rien décider.
-- **Arrêt de tous les membres.** Au retour, les étapes finies gardent leur sortie. Une étape Batch reprend après son
-  dernier segment enregistré, 256 indices au plus étant recalculés par lot. Une étape Dataset reprend à son début, et
-  de même si le membre qui conduit est perdu. Un export recommence aussi, sans rien écrire deux fois. Vos tâches doivent donc tolérer le rejeu.
-- **Tentatives d’une étape Dataset.** Chaque tentative écrit dans une map à elle. La première complète est publiée,
-  les autres restent sans effet. Un calcul dont le conducteur a disparu peut donc aller à son terme : personne ne
-  lit ses lignes.
-- **Votant absent.** Un workflow accepté continue avec les deux autres. Une nouvelle soumission attend son retour.
-- **Mise à jour.** Un workflow commence et finit avec la même version de Legio et la même version majeure de Java.
-  Finissez-le ou annulez-le avant.
+- **Loss of the member that drives.** A single member drives a workflow. If it leaves the cluster, another one takes
+  over within a few seconds. If it stays but gives no more sign of life, the takeover happens after ten seconds. The
+  old one can then no longer decide anything.
+- **Shutdown of all the members.** On return, the finished steps keep their output. A Batch step resumes after its
+  last saved segment, with at most 256 indexes computed again per batch. A Dataset step starts again from its
+  beginning, and the same happens if the member that drives is lost. An export starts again too, without writing
+  anything twice. So your tasks must tolerate the replay.
+- **Attempts of a Dataset step.** Each attempt writes to a map of its own. The first complete one is published,
+  the others have no effect. A computation whose driver has disappeared can therefore run to its end: nobody
+  reads its rows.
+- **Absent voter.** An accepted workflow continues with the two others. A new submission waits for its return.
+- **Upgrade.** A workflow starts and finishes with the same version of Legio and the same major version of Java.
+  Finish it or cancel it first.
 
-Publier la sortie d’une étape demande une place de calcul sur chaque membre. Des tâches très longues sur toutes les
-places retardent donc les étapes suivantes. La publication d’une étape Dataset fait aussi passer toute sa sortie par
-le membre qui conduit : gardez les gros volumes dans le dataset et rendez des agrégats.
+Publishing the output of a step needs a compute slot on each member. Very long tasks on all the
+slots therefore delay the next steps. Publishing a Dataset step also sends its whole output through
+the member that drives: keep the large volumes in the dataset and return aggregates.
 
-## Effacer un workflow
+## Delete a workflow
 
-Legio garde sur disque tout ce qu’un workflow a écrit, même une fois terminé : sa définition, son état et la sortie de
-chaque étape en deux exemplaires, la copie figée lue par les étapes suivantes et la map donnée par `status`. Copiez les
-sorties à garder, puis effacez-le.
+Legio keeps on disk everything that a workflow wrote, even once it is finished: its definition, its state and the
+output of each step in two copies, the frozen copy read by the next steps and the map given by `status`. Copy the
+outputs you want to keep, then delete the workflow.
 
 ```java
 if (workflows.status("close-2026-12-24").state().terminal()) {
     workflows.forget("close-2026-12-24");
 }
-batches.clean(Duration.ofDays(7)); // le code et les entrées que plus rien n’utilise
+batches.clean(Duration.ofDays(7)); // the code and the inputs that nothing uses any more
 ```
 
-| Effacé par `forget` | Laissé |
+| Deleted by `forget` | Left |
 | --- | --- |
-| L’état et la définition du workflow | Le code et les entrées figés, et les plans des lots, jusqu’au prochain [`clean`](../legio-batch/README.md#nettoyer) |
-| Les lots des étapes, leurs segments et leurs résultats, les lignes des tentatives | Les lignes exportées et la marque de l’export : elles sont dans la destination |
-| Les maps de sortie et les copies figées des étapes | Les maps de votre application |
+| The state and the definition of the workflow | The frozen code and inputs, and the plans of the batches, until the next [`clean`](../legio-batch/README.md#clean-up) |
+| The batches of the steps, their segments and their results, the rows of the attempts | The exported rows and the mark of the export: they are in the destination |
+| The output maps and the frozen copies of the steps | The maps of your application |
 
-Un appel coupé par un arrêt laisse le workflow inconnu de `status`, ou intact. Rien ne reprend l’effacement tout seul :
-refaites l’appel, depuis tout membre. Soumettre à nouveau l’identifiant le termine aussi. Ce que
-l’arrêt a coupé dans la suppression d’un gros objet part au prochain `clean`.
+A call cut off by a stop leaves the workflow unknown to `status`, or intact. Nothing resumes the deletion on its own:
+make the call again, from any member. Submitting the identifier again completes it too. What the
+stop cut off in the removal of a large object goes away at the next `clean`.
 
-### Réutiliser l’identifiant
+### Reuse the identifier
 
-L’identifiant redevient libre, pour la même définition ou pour une autre. Toutes les étapes sont recalculées :
-rien de l’ancien workflow n’est réutilisé, même si un de ses calculs finit en retard sur un membre.
+The identifier becomes free again, for the same definition or for another one. All the steps are computed again:
+nothing of the old workflow is reused, even if one of its computations finishes late on a member.
 
-La destination d’un export, elle, n’oublie rien :
+The destination of an export, however, forgets nothing:
 
-- **Même étape d’export**, avec le même code, les mêmes entrées et les mêmes paramètres : l’export garde son identifiant. La
-  destination reconnaît qu’elle a déjà les lignes et n’en écrit aucune. L’étape est `SUCCEEDED`, même si les lignes déjà
-  présentes ont été modifiées à la main. Pour exporter une seconde fois, prenez un autre identifiant de workflow.
-- **Étape changée**, ou une étape dont elle dépend : c’est un autre export. Les lignes s’ajoutent à celles de l’ancien.
-  Supprimez d’abord celles-ci si votre table ne doit garder que le dernier calcul.
+- **Same export step**, with the same code, the same inputs and the same parameters: the export keeps its
+  identifier. The destination recognizes that it already has the rows and writes none. The step is `SUCCEEDED`, even
+  if the rows already present were modified by hand. To export a second time, take another workflow identifier.
+- **Changed step**, or a step it depends on: this is another export. The rows are added to those of the old one.
+  Delete the old ones first if your table must keep only the last computation.
 
-## Repartir d’une sauvegarde
+## Start again from a backup
 
-Une [sauvegarde des maps](../legio-batch/README.md#sur-des-machines-vierges) contient les étapes finies et l’avancement
-des lots, mais pas l’état du workflow. Sur des machines vierges, restaurez-la depuis un seul membre, puis soumettez à nouveau
-chaque workflow inachevé, avec la même définition et le même identifiant.
+A [backup of the maps](../legio-batch/README.md#on-blank-machines) contains the finished steps and the
+progress of the batches, but not the state of the workflow. On blank machines, restore it from a single member, then
+submit each unfinished workflow again, with the same definition and the same identifier.
 
 ```java
 node.restoreMaps(Path.of("/sauvegardes/soir"));
-DurableBatches.on(node, "risk-objects").recover(); // les lots qui ne viennent pas d’un workflow
+DurableBatches.on(node, "risk-objects").recover(); // the batches that do not come from a workflow
 workflows.submit(close);
 ```
 
-| Au moment de la sauvegarde | Après la soumission |
+| At the time of the backup | After the submission |
 | --- | --- |
-| Étape finie | Sa sortie est reprise, rien n’est recalculé |
-| Étape Batch en cours | Elle reprend après le dernier segment présent dans la sauvegarde |
-| Étape Dataset en cours, ou étape pas encore lancée | Elle est calculée depuis son début |
-| Export fait après la sauvegarde | Il est refait sous le même identifiant : la destination reconnaît les lignes et n’en ajoute aucune |
-| Workflow terminé | Une nouvelle soumission rend vite le même résultat. Sans elle, ses sorties restent dans leurs maps, mais `status` rend `null` |
-| Workflow en échec ou annulé | Sa fin est perdue. Un lot annulé le reste et fait échouer son étape : appelez `forget` avant de soumettre à nouveau |
+| Finished step | Its output is reused, nothing is computed again |
+| Batch step in progress | It resumes after the last segment present in the backup |
+| Dataset step in progress, or step not started yet | It is computed from its beginning |
+| Export done after the backup | It is done again under the same identifier: the destination recognizes the rows and adds none |
+| Finished workflow | A new submission quickly returns the same result. Without it, its outputs stay in their maps, but `status` returns `null` |
+| Failed or canceled workflow | Its end is lost. A canceled batch stays canceled and makes its step fail: call `forget` before you submit again |
 
-Ce qui n’est **pas** garanti :
+What is **not** guaranteed:
 
-- **Un calcul qui change à chaque passage.** Un résultat perdu est recalculé, alors que la destination garde les
-  lignes du premier calcul. Les deux ne sont égaux que si vos tâches rendent toujours la même chose pour les mêmes entrées.
-- **Une base restaurée elle aussi.** Si elle date d’avant l’export mais que le cluster a gardé l’étape finie, rien ne le
-  refait. Effacez le workflow et soumettez-le à nouveau.
-- **Deux clusters en marche.** Arrêtez l’ancien avant de restaurer : rien ne les empêche de calculer le même workflow.
-- **Un retour en arrière.** Restaurer une sauvegarde dans le cluster qui l’a faite n’annule rien : les valeurs les plus
-  récentes restent, et un workflow effacé ne revient pas.
+- **A computation that changes at each run.** A lost result is computed again, while the destination keeps the
+  rows of the first computation. The two are equal only if your tasks always return the same thing for the same inputs.
+- **A database that is restored too.** If it dates from before the export but the cluster kept the finished step,
+  nothing does it again. Delete the workflow and submit it again.
+- **Two clusters running.** Stop the old one before you restore: nothing prevents them from computing the same workflow.
+- **Going back in time.** Restoring a backup in the cluster that made it cancels nothing: the most
+  recent values stay, and a deleted workflow does not come back.
 
-`recover` relance aussi les lots des étapes en cours. Si vous ne voulez pas reprendre un workflow présent dans la
-sauvegarde, effacez-le : `forget` arrête ses lots, même s’il n’a plus d’état.
+`recover` also restarts the batches of the steps in progress. If you do not want to resume a workflow present in the
+backup, delete it: `forget` stops its batches, even if it no longer has a state.
 
-## Ce qui est refusé
+## What is refused
 
-Chaque méthode du constructeur refuse aussitôt une étape invalide par une `IllegalArgumentException`, qui nomme l’étape
-et dit quoi changer. Les mêmes contrôles sont refaits sur la définition relue depuis ses octets.
+Each method of the builder refuses an invalid step at once with an `IllegalArgumentException`, which names the step
+and says what to change. The same checks are made again on the definition read back from its bytes.
 
-| Refus | Correction |
+| Refusal | Correction |
 | --- | --- |
-| Lambda ou classe ordinaire comme tâche | Un record nommé qui implémente `BatchTask`, `DatasetTask` ou `ExportTask` |
-| Type brut ou variable de type, dans le résultat ou dans un `Output` | Les types réels |
-| Type attendu différent de celui que donne l’étape lue, même caché par une conversion | Le type exact, sans `?` : `Output<String, Position>` |
-| `Output` d’un autre constructeur | Celui que ce constructeur a rendu |
-| `Output` rangé dans un autre objet | Un composant du record par `Output`, ou un composant `List<Output<K, V>>` quand leur nombre varie |
-| Cycle, étape inconnue (définition relue) | Le message donne le chemin du cycle |
-| Nom déjà pris, ou autre chose que 1 à 64 lettres, chiffres, `_` ou `-` (100 pour le workflow) | Un autre nom |
-| `DataSource` ou `DataSink` dans une tâche : la définition est gardée sur disque, avec leurs identifiants de connexion | Ouvrir la source dans `plan` par [`in.read(…)`](#lire-des-données-hors-du-cluster) ou charger les données dans une map figée, et écrire les résultats par une [étape d’export](#exporter-un-résultat) |
-| Destination dont le nom n’a pas 1 à 40 minuscules, chiffres, `.`, `_` ou `-`, ou cible vide ou de plus de 4 000 caractères | Un autre nom, une cible plus courte |
-| Paramètre non sérialisable | `Serializable`, ou un champ `transient` |
-| `HashSet`, `HashMap`, `Set.of` ou `Map.of` de plus d’un élément, dont l’ordre varie d’une JVM à l’autre | `List`, `TreeSet`, `TreeMap` ou leurs variantes `Linked` |
-| Plus de 1 Mio de paramètres par étape, 1 000 entrées et étapes, ou 16 Mio en tout | Mettre les données dans une map figée et la lire comme entrée |
+| Lambda or ordinary class as a task | A named record that implements `BatchTask`, `DatasetTask` or `ExportTask` |
+| Raw type or type variable, in the result or in an `Output` | The actual types |
+| Expected type different from the one that the step read gives, even hidden by a cast | The exact type, without `?`: `Output<String, Position>` |
+| `Output` from another builder | The one that this builder returned |
+| `Output` stored inside another object | One component of the record per `Output`, or a `List<Output<K, V>>` component when their number varies |
+| Cycle, unknown step (definition read back) | The message gives the path of the cycle |
+| Name already taken, or anything other than 1 to 64 letters, digits, `_` or `-` (100 for the workflow) | Another name |
+| `DataSource` or `DataSink` in a task: the definition is kept on disk, with their connection credentials | Open the source in `plan` with [`in.read(…)`](#read-data-outside-the-cluster) or load the data into a frozen map, and write the results with an [export step](#export-a-result) |
+| Destination whose name is not 1 to 40 lowercase letters, digits, `.`, `_` or `-`, or target that is empty or longer than 4,000 characters | Another name, a shorter target |
+| Parameter that is not serializable | `Serializable`, or a `transient` field |
+| `HashSet`, `HashMap`, `Set.of` or `Map.of` with more than one element, whose order varies from one JVM to another | `List`, `TreeSet`, `TreeMap` or their `Linked` variants |
+| More than 1 MiB of parameters per step, 1,000 inputs and steps, or 16 MiB in total | Put the data in a frozen map and read it as an input |
 
-À la soumission s’ajoutent les refus d’un lot durable (membre qui ne garderait pas les données, votant absent, classe
-absente des JAR, entrée jamais figée) et un membre de calcul sans `Workflows.COORDINATION`, ou sans
-`Datasets.SERVICE` et les destinations nommées si le workflow a une étape Dataset ou d’export.
+At submission, Legio also refuses what it refuses for a durable batch (member that would not keep the data, absent
+voter, class absent from the JARs, input never frozen), and a compute member without `Workflows.COORDINATION`, or
+without `Datasets.SERVICE` and the named destinations if the workflow has a Dataset or export step.
 
-Une étape Dataset échoue à l’exécution, sans nouvelle tentative, dans ces cas :
+A Dataset step fails at run time, without a new attempt, in these cases:
 
 | Cause | Correction |
 | --- | --- |
-| Une clé vient plusieurs fois | `reduceByKey` ou `groupByKey` avant de rendre le dataset |
-| Une clé ou une valeur `null` | Écarter ces entrées |
-| `plan` rend `null` | Rendre un dataset, vide au besoin |
-| `cache()` dans `plan` | L’enlever : la copie resterait en mémoire après l’étape |
+| A key comes several times | `reduceByKey` or `groupByKey` before returning the dataset |
+| A `null` key or value | Leave these entries out |
+| `plan` returns `null` | Return a dataset, empty if needed |
+| `cache()` in `plan` | Remove it: the copy would stay in memory after the step |
 
-`plan` et `rows` décrivent le calcul sans le lancer : n’y appelez ni `collect`, ni `count`, ni `write`.
+`plan` and `rows` describe the computation without starting it: do not call `collect`, `count` or `write` in them.
 
-**Mots de passe.** Tous les paramètres d’une tâche sont écrits sur disque avec la définition. Legio ne reconnaît pas un
-mot de passe donné dans un `String` : n’en mettez jamais. Lisez-le sur le membre au moment du calcul, par exemple dans
-une variable d’environnement.
+**Passwords.** All the parameters of a task are written to disk with the definition. Legio does not recognize a
+password given in a `String`: never put one there. Read it on the member at the time of the computation, for example
+from an environment variable.
 
-Si votre application est un module Java, ouvrez le paquet de vos tâches à `io.fginc.legio.workflow`, sauf si le record est public
-dans un paquet exporté.
+If your application is a Java module, open the package of your tasks to `io.fginc.legio.workflow`, unless the record
+is public in an exported package.
 
-## Clés des étapes
+## Step keys
 
-`close.steps()` donne les entrées et les étapes, chacune après celles qu’elle lit, avec sa clé. La clé est le SHA-256 de
-tout ce dont le résultat dépend : le code figé, les paramètres, la plage, la tolérance et les crédits, la destination et la cible, le contenu des
-entrées et les clés des étapes lues. La même définition donne les mêmes clés dans toutes les JVM.
+`close.steps()` gives the inputs and the steps, each one after those that it reads, with its key. The key is the
+SHA-256 of everything the result depends on: the frozen code, the parameters, the range, the tolerance and the
+credits, the destination and the target, the content of the inputs and the keys of the steps read. The same
+definition gives the same keys in all JVMs.
 
-- Changer une entrée ou un paramètre change la clé de l’étape concernée et de celles qui en dépendent, pas des autres.
-- Changer un JAR change la clé de toutes les étapes.
-- L’identifiant du workflow et l’ordre de déclaration ne comptent pas. Renommer une étape change la clé de celles qui la lisent.
+- Changing an input or a parameter changes the key of the step concerned and of those that depend on it, not of the
+  others.
+- Changing a JAR changes the key of all the steps.
+- The identifier of the workflow and the order of declaration do not count. Renaming a step changes the key of those
+  that read it.

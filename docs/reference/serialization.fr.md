@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](serialization.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](serialization.md)
 
 <!-- À garder synchronisé avec serialization.md. -->
 
@@ -56,7 +56,7 @@ LegioConfig config = LegioConfig.builder()
   n'accepte que les classes de sa liste d'autorisation : le JDK (`java.base`), Legio, les types
   enregistrés et `LEGIO_JAVA_SERIALIZATION_ALLOW` (voir [Sécurité](security.fr.md#sécurité)).
 - **Rendu texte** (`Serializer.describe`, utilisé par la console web et `LegioMap.describeEntries()`) :
-  avec [legio-reports](../../legio-reports/README.md), le sérialiseur par défaut lit la structure stockée sans charger de classe ni exécuter de code
+  avec [legio-reports](../../legio-reports/README.fr.md), le sérialiseur par défaut lit la structure stockée sans charger de classe ni exécuter de code
   d'application (records et enums nommés par leur nom simple, valeurs Java sérialisées par leur seul
   nom de classe) ; un type à `TypeSerializer` enregistré sur la JVM est lu par lui et montré par son
   `toString()`. Un sérialiseur personnalisé rend par défaut `fromBytes(...).toString()`.

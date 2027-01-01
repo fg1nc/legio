@@ -1,35 +1,39 @@
-# Passer d’une version publiée à celle du dépôt
+<!-- Keep in sync with README.fr.md. -->
 
-Ce parcours lance de vrais processus dans deux versions de Legio, sur les mêmes disques, et compare ce qu’ils
-rendent avec ce que promet la [page de mise à jour](../../../docs/guides/upgrade.fr.md). Il reste hors de `./gradlew build` :
-il télécharge la version publiée et dure une dizaine de minutes. Il demande un JDK 25 dans `JAVA_HOME`, Python 3.10
-ou plus récent et le réseau la première fois. Depuis la racine du dépôt :
+# Upgrade from a published version to that of the repository
+
+[Français](README.fr.md)
+
+This run starts real processes in two versions of Legio, on the same disks, and compares what they
+return with what the [upgrade page](../../../docs/guides/upgrade.md) promises. It stays outside `./gradlew build`:
+it downloads the published version and takes about ten minutes. It needs a JDK 25 in `JAVA_HOME`, Python 3.10
+or later and the network the first time. From the repository root:
 
 ```sh
-python3 scripts/qualification/upgrade/upgrade.py                 # tout
-python3 scripts/qualification/upgrade/upgrade.py disk clients    # une partie
-python3 scripts/qualification/upgrade/upgrade.py --from 0.9.0 --to 0.10.0  # parcours historique
+python3 scripts/qualification/upgrade/upgrade.py                 # everything
+python3 scripts/qualification/upgrade/upgrade.py disk clients    # a part
+python3 scripts/qualification/upgrade/upgrade.py --from 0.9.0 --to 0.10.0  # historical run
 ```
 
-Par défaut, le point de départ est la **0.10.0 publiée**. La cible est le code du dépôt.
-Les deux versions doivent rester sur des protocoles distincts. Un membre 0.10.0 qui rencontre
-la 0.11.0 au démarrage doit s’arrêter sur un refus explicite. Le test simulant deux groupes
-déjà démarrés se trouve dans `OtherVersionSimulationTest`.
+By default, the starting point is the **published 0.10.0**. The target is the code of the repository.
+The two versions must stay on distinct protocols. A 0.10.0 member that meets
+0.11.0 at startup must stop on an explicit refusal. The test that simulates two groups
+already started is in `OtherVersionSimulationTest`.
 
-| Cas | Déroulement |
+| Case | Course |
 |---|---|
-| `disk` | Trois membres de l’ancienne version sont tués (`SIGKILL`) avec une session CP ouverte et un lot durable en cours. La nouvelle version reprend leurs disques. Une copie des mêmes disques relancée dans l’ancienne version sert de témoin |
-| `back` | Retour à l’ancienne version sur les mêmes disques, sans puis avec chaque sorte de nouvel objet |
-| `mixed` | Les deux versions se rencontrent : un membre rejoint des membres de l’autre version, dans chaque sens, puis deux anciens membres tentent de rejoindre un nouveau membre isolé. Ils doivent se refuser sans rien échanger, et ceux qui restent ensemble ne rien perdre. Le même remplacement est refait avec `legio-server` |
-| `clients` | Clients Java et Python des deux versions, sur des `legio-server` des deux versions. Un nouveau client sur d’anciens serveurs doit recevoir `UnsupportedCapabilityException` sans rien changer |
+| `disk` | Three members of the old version are killed (`SIGKILL`) with an open CP session and a durable batch in progress. The new version takes over their disks. A copy of the same disks, restarted in the old version, serves as a control |
+| `back` | Return to the old version on the same disks, without and then with each kind of new object |
+| `mixed` | The two versions meet: a member joins members of the other version, in each direction, then two old members try to join an isolated new member. They must refuse each other without exchanging anything, and those that stay together must lose nothing. The same replacement is done again with `legio-server` |
+| `clients` | Java and Python clients of both versions, on `legio-server` members of both versions. A new client on old servers must receive `UnsupportedCapabilityException` without changing anything |
 
-Chaque lancement écrit `report.md`, les disques et les logs dans `build/qualification/upgrade/<date>`. Dans la dernière colonne,
-`ok` et `BROKEN` comparent une promesse à ce qui s’est passé, `-` note un comportement que rien ne promet. Le script se
-termine en erreur s’il trouve un `BROKEN`. `--work` change de répertoire et `--from` part d’une autre version publiée.
+Each run writes `report.md`, the disks and the logs to `build/qualification/upgrade/<date>`. In the last column,
+`ok` and `BROKEN` compare a promise with what happened, `-` notes a behavior that nothing promises. The script
+ends with an error if it finds a `BROKEN`. `--work` changes the directory and `--from` starts from another published version.
 
-## Adapter
+## Adapt
 
-- [Member.java](Member.java), [Client.java](Client.java) et [Kept.java](Kept.java) n’utilisent que l’API de l’ancienne version. Ils sont
-  compilés une seule fois, avec elle : la nouvelle version doit encore exécuter les mêmes classes.
-- [Newer.java](Newer.java), [NewerClient.java](NewerClient.java) le test de soumission et retrait `TaskProbe.java` et la liste `newer` de [client.py](client.py) appellent ce que la
-  nouvelle version ajoute. Le rapport nomme les capacités qu’ils n’essaient pas encore.
+- [Member.java](Member.java), [Client.java](Client.java) and [Kept.java](Kept.java) use only the API of the old version. They are
+  compiled only once, with it: the new version must still run the same classes.
+- [Newer.java](Newer.java), [NewerClient.java](NewerClient.java), the submission and removal test `TaskProbe.java` and the `newer` list of [client.py](client.py) call what the
+  new version adds. The report names the capabilities that they do not try yet.

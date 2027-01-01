@@ -1,56 +1,60 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-console
 
-`legio-console` démarre un nœud (membre lite par défaut) et exécute les commandes de
-[`legio`](../legio-cli/README.md) directement sur ce membre. Deux consoles d’une même machine se
-trouvent par multicast ; sur un réseau, donnez-leur le même `LEGIO_CLUSTER_SECRET`. Pour interroger un serveur sans rejoindre le cluster, utilisez `legio`.
+[Français](README.fr.md)
 
-Le lanceur `io.fginc.legio.console.LegioConsole` utilise le cœur par son API publique, les commandes et
-l'éditeur de `legio-cli`, les rendus de `legio-reports`, Picocli pour les commandes propres au nœud
-et slf4j avec Logback pour les logs. Avec `--ui`, il sert aussi une
-[page web locale](#interface-web) par le serveur HTTP du JDK.
+`legio-console` starts a node (a lite member by default) and runs the commands of
+[`legio`](../legio-cli/README.md) directly on this member. Two consoles on the same machine find
+each other by multicast; on a network, give them the same `LEGIO_CLUSTER_SECRET`. To query a server without joining the cluster, use `legio`.
 
-Avec `legio-console --trust-admin`, la console sert exclusivement l’autorité
-[Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et sa page d’administration locale.
-Pour démarrer un membre approuvé, lancez `legio-console --trust-dir=/chemin/du/profil`.
-Avec `--ui`, **Membres → Accès** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.fr.md#consulter-les-échéances-dans-observatory)
-si l’autorité a désigné ce profil avec `LEGIO_TRUST_OBSERVER`.
+The launcher `io.fginc.legio.console.LegioConsole` uses the core through its public API, the commands and
+the editor of `legio-cli`, the renderers of `legio-reports`, Picocli for the commands specific to the node
+and slf4j with Logback for the logs. With `--ui`, it also serves a
+[local web page](#web-interface) through the HTTP server of the JDK.
 
-Les modules courants sont inclus, sauf le streaming et le stockage hors tas.
-Voir [ce que contient la console](../docs/guides/modules.fr.md#serveur-et-console).
+With `legio-console --trust-admin`, the console serves only the
+[Trusted Nodes](../docs/guides/trusted-nodes.md) authority and its local administration page.
+To start an approved member, run `legio-console --trust-dir=/path/to/the/profile`.
+With `--ui`, **Membres → Accès** (Members → Access) lets you [view the decisions and expiry dates](../docs/guides/trusted-nodes.md#check-the-expiry-dates-in-observatory)
+if the authority designated this profile with `LEGIO_TRUST_OBSERVER`.
 
-## Lancer
+The common modules are included, except streaming and off-heap storage.
+See [what the console contains](../docs/guides/modules.md#server-and-console).
+
+## Start
 
 ```bash
 ./gradlew :legio-console:installDist
-legio-console/build/install/legio-console/bin/legio-console   # ou legio-console après ./gradlew devInstall
-./gradlew console                                             # essai rapide, sans installation
-legio-console shell                                           # comme legio-console sans argument
-legio-console --data                                          # peut héberger les données, même seul
-legio-console --data tui                                      # plein écran en mode données
+legio-console/build/install/legio-console/bin/legio-console   # or legio-console after ./gradlew devInstall
+./gradlew console                                             # quick trial, without installation
+legio-console shell                                           # like legio-console without an argument
+legio-console --data                                          # can host the data, even alone
+legio-console --data tui                                      # full screen in data mode
 legio-console < commandes.txt                                 # script
-legio-console info --json                                     # une commande, puis départ du nœud
-legio-console --ui                                            # shell et page web locale
-legio-console tui                                             # plein écran, voir plus bas
-legio-console --help                                          # les options, sans démarrer de nœud
-legio-console --seeds=10.8.0.11 --lite-member members         # options du membre, puis commande
+legio-console info --json                                     # one command, then the node leaves
+legio-console --ui                                            # shell and local web page
+legio-console tui                                             # full screen, see below
+legio-console --help                                          # the options, without starting a node
+legio-console --seeds=10.8.0.11 --lite-member members         # member options, then the command
 ```
 
-Le shell, le plein écran, la page web et les commandes ponctuelles rejoignent le cluster en
-**lite** par défaut. Ils peuvent lire et écrire via les membres de données et soumettre des tâches
-sans les exécuter. Avec `--data`, la console participe aussi au calcul. Pour essayer les
-commandes ci-dessous sans serveur, démarrez `legio-console --data`. Avec Gradle, utilisez
+The shell, the full screen, the web page and the one-shot commands join the cluster as a
+**lite** member by default. They can read and write through the data members and submit tasks
+without running them. With `--data`, the console also takes part in the computation. To try the
+commands below without a server, start `legio-console --data`. With Gradle, use
 `./gradlew :legio-console:run --args=--data`.
 
-`--data` équivaut à `--lite-member=false`. Choisissez une seule de ces options et placez-la
-avant la commande. L’option explicite prime sur `LEGIO_LITE_MEMBER`. Dans Observatory, le
-type reste `Console` quel que soit le rôle. La console lite a zéro primaire et zéro copie.
+`--data` is equivalent to `--lite-member=false`. Choose only one of these options and place it
+before the command. The explicit option takes precedence over `LEGIO_LITE_MEMBER`. In Observatory, the
+type stays `Console` whatever the role. The lite console has zero primaries and zero copies.
 
-En mode ponctuel, le nœud quitte le cluster après la commande. Gardez un autre membre de données
-actif pour conserver les valeurs en mémoire entre deux invocations. Dans un terminal, les flèches
-et Ctrl-R parcourent l'historique partagé dans `~/.legio_history`. Tab complète les commandes,
-les noms de maps et les chemins locaux. Ctrl-C efface la ligne. Avec `./gradlew console` ou une
-entrée redirigée, la console lit des lignes brutes, sans bannière ni invite. Seuls les résultats
-vont sur la sortie standard. Les erreurs et avertissements vont sur la sortie d'erreur.
+In one-shot mode, the node leaves the cluster after the command. Keep another data member
+active to keep the values in memory between two invocations. In a terminal, the arrows
+and Ctrl-R go through the history shared in `~/.legio_history`. Tab completes the commands,
+the map names and the local paths. Ctrl-C clears the line. With `./gradlew console` or a
+redirected input, the console reads raw lines, without a banner or a prompt. Only the results
+go to standard output. The errors and warnings go to standard error.
 
 ```
 legio> use cities
@@ -63,237 +67,237 @@ France
 legio:cities> where FR
 ```
 
-## Commandes
+## Commands
 
-`help` liste les commandes et `help <commande>` précise les arguments. `use <map>` sélectionne la
-map de la session. Le nom explicite la remplace pour une seule commande. Entourez de guillemets
-doubles les valeurs contenant des espaces, par exemple `put US "New York"`. En mode ponctuel,
-`put <map> <clé> -` lit la valeur sur l'entrée standard.
+`help` lists the commands and `help <command>` details the arguments. `use <map>` selects the
+map of the session. An explicit name replaces it for a single command. Put double quotes
+around the values that contain spaces, for example `put US "New York"`. In one-shot mode,
+`put <map> <key> -` reads the value from standard input.
 
-| Groupe | Commandes |
+| Group | Commands |
 |---|---|
 | Maps | `use <map>`, `maps`, `stats`, `keys`, `list`, `size`, `contains`, `put`, `get`, `del`, `putIfAbsent`, `replace`, `clear` |
-| Fichiers (`use files <arbre>`) | `upload <local> <chemin>`, `download <chemin> <local>`, `ls`, `cat`, `rm`, `mv`, `mkdir` |
-| Calcul | `fill [--seed=<n>] <nombre>`, `total`, `top <n>` sur `orders`, `where [<map>] <clé>`, `nodes [<map>]` |
+| Files (`use files <tree>`) | `upload <local> <path>`, `download <path> <local>`, `ls`, `cat`, `rm`, `mv`, `mkdir` |
+| Computation | `fill [--seed=<n>] <count>`, `total`, `top <n>` on `orders`, `where [<map>] <key>`, `nodes [<map>]` |
 | Structures | `counter get`, `counter add`, `set add`, `set remove`, `set list`, `queue offer`, `queue peek`, `queue poll`, `queue size`, `topic publish`, `id` |
-| Événements | `watch <map> [clé]`, `subscribe <topic> [--capacity N]`, chacun avec `--json` |
+| Events | `watch <map> [key]`, `subscribe <topic> [--capacity N]`, each with `--json` |
 | Applications | `apps [--json]`, `undeploy <id>` |
 | Cluster | `members`, `info [--json]`, `doctor [--json]`, `state [ACTIVE\|FROZEN\|PASSIVE]` |
-| Maps persistantes | `persistence` (étape du redémarrage et journal de ce nœud), `backup [<nom>]`, `restore <nom>` (sous `LEGIO_BACKUP_DIR`) |
-| Console | `network [<uuid>]`, `log tail`, `logs [on\|off]`, `tui` (plein écran), `quit` (alias `exit`) ou Ctrl-D pour transmettre les données et quitter le cluster |
+| Persistent maps | `persistence` (stage of the restart and journal of this node), `backup [<name>]`, `restore <name>` (under `LEGIO_BACKUP_DIR`) |
+| Console | `network [<uuid>]`, `log tail`, `logs [on\|off]`, `tui` (full screen), `quit` (alias `exit`) or Ctrl-D to hand over the data and leave the cluster |
 
-Dans le shell ou en plein écran, essayez `watch cities FR`, puis écrivez depuis un autre membre.
-Le terminal web attend la fin de chaque commande et refuse les écoutes continues. Ctrl-C arrête
-l’écoute et garde le membre dans le cluster. `legio-console subscribe actu --json` lit le topic
-en mode ponctuel. Les [formats et avertissements de perte](../legio-cli/README.md#événements-en-direct)
-sont communs aux deux lanceurs. Le membre embarqué lit directement auprès du cluster.
+In the shell or in full screen, try `watch cities FR`, then write from another member.
+The web terminal waits for the end of each command and refuses continuous listening. Ctrl-C stops
+the listening and keeps the member in the cluster. `legio-console subscribe actu --json` reads the topic
+in one-shot mode. The [formats and loss warnings](../legio-cli/README.md#live-events)
+are common to both launchers. The embedded member reads directly from the cluster.
 
-Les [commandes de maps](../legio-cli/README.md#maps) acceptent les mêmes options en embarqué,
-dont `--json`, `--replicated`, `--consistency` et `put --ttl` en secondes. `list` et `keys` affichent
-50 résultats par défaut. Exemple après `use cities` dans le shell, `list --limit 10 --offset 10`.
-Le membre est de confiance et `clear` vide toute la map sélectionnée.
+The [map commands](../legio-cli/README.md#maps) accept the same options when embedded,
+including `--json`, `--replicated`, `--consistency` and `put --ttl` in seconds. `list` and `keys` display
+50 results by default. Example after `use cities` in the shell: `list --limit 10 --offset 10`.
+The member is trusted and `clear` empties the whole selected map.
 
-Par défaut, `put`, `del`, `clear` et `undeploy` sont silencieux. En ponctuel, un `get`, `del` ou `undeploy` sans résultat
-renvoie le code 1. Avec une entrée redirigée, la dernière ligne non vide détermine le code de sortie
-(0 pour `quit` ou `exit`). `info` interroge tous les membres, y compris avec l'alias `info --cluster`.
-`nodes` affiche les entrées locales de `orders` et, si elle est indiquée ou sélectionnée, de la
-seconde map. `fill` remplace le contenu de `orders`.
+By default, `put`, `del`, `clear` and `undeploy` are silent. In one-shot mode, a `get`, `del` or `undeploy` without a result
+returns code 1. With a redirected input, the last non-empty line determines the exit code
+(0 for `quit` or `exit`). `info` queries all the members, including with the alias `info --cluster`.
+`nodes` displays the local entries of `orders` and, if one is given or selected, of the
+second map. `fill` replaces the content of `orders`.
 
-Pour essayer une file dans le shell, tapez `queue offer jobs x`, puis `queue poll jobs --wait 2`.
-Chaque [commande de structure](../legio-cli/README.md#structures-distribuées) accepte `--json`.
-Utilisez la même capacité sur tous les membres et à chaque appel, y compris pour `peek` et `size`.
+To try a queue in the shell, type `queue offer jobs x`, then `queue poll jobs --wait 2`.
+Each [structure command](../legio-cli/README.md#distributed-structures) accepts `--json`.
+Use the same capacity on all the members and on each call, including for `peek` and `size`.
 
-Les commandes de calcul envoient des tâches aux membres de données, qui n'ont pas besoin des
-classes de la console. Avant chaque commande, la console range ses classes de calcul dans le
-cluster ([`applications()`](../docs/reference/compute.fr.md#code-et-langages), identifiant
-`legio-console-<empreinte>`, une fois par version) et y enveloppe ses tâches. Un `legio-server`, ou
-toute autre application, peut donc être membre de données. La console qui range une nouvelle version
-retire les anciennes avec `retain("legio-console-", 1)`. Deux
-consoles de versions différentes sur le même cluster se retirent donc l'une l'autre à chaque
-commande, et une commande de l'autre qui tourne à cet instant peut échouer (« Application not
-deployed »). Relancez alors la commande. `apps` liste les applications déployées (classes, octets, date),
-`undeploy <id>` en retire une. Un membre qui ne peut pas charger une
-classe (versions de Legio mélangées) donne une erreur d'une ligne,
-`total failed: a member cannot load class …`. Exemple complet dans [Essayer](../REFERENCE.fr.md#essayer).
+The computation commands send tasks to the data members, which do not need the
+classes of the console. Before each command, the console stores its computation classes in the
+cluster ([`applications()`](../docs/reference/compute.md#code-and-languages), identifier
+`legio-console-<digest>`, once per version) and wraps its tasks in them. So a `legio-server`, or
+any other application, can be a data member. The console that stores a new version
+removes the old ones with `retain("legio-console-", 1)`. Two
+consoles of different versions on the same cluster therefore remove each other's classes at each
+command, and a command of the other one running at that moment can fail ("Application not
+deployed"). In that case, run the command again. `apps` lists the deployed applications (classes, bytes, date),
+`undeploy <id>` removes one. A member that cannot load a
+class (mixed versions of Legio) gives a one-line error,
+`total failed: a member cannot load class …`. Complete example in [Try it](../docs/REFERENCE.md#try-it).
 
-## Interface web
+## Web interface
 
 ```bash
-legio-console --ui                                 # membre lite, page ouverte dans le navigateur
-legio-console --ui --data                          # membre de données
-legio-console --ui --ui-port 8090 --no-browser     # port fixe, l'URL est seulement affichée
-legio-console --ui --ui-bind 0.0.0.0               # joignable depuis le réseau, avec avertissement
-./gradlew :legio-console:run --args=--ui           # essai rapide, sans installation
+legio-console --ui                                 # lite member, page opened in the browser
+legio-console --ui --data                          # data member
+legio-console --ui --ui-port 8090 --no-browser     # fixed port, the URL is only displayed
+legio-console --ui --ui-bind 0.0.0.0               # reachable from the network, with a warning
+./gradlew :legio-console:run --args=--ui           # quick trial, without installation
 ```
 
-Avec `--ui`, la console démarre le nœud comme d'habitude, sert une page sur `127.0.0.1` (port choisi
-par le système sans `--ui-port`), affiche son adresse (`Web console: http://127.0.0.1:…/?token=…`)
-et l'ouvre dans le navigateur par défaut. Le shell reste disponible dans le terminal. La page et le
-shell ont chacun leur session (`use` de l'un ne change pas l'autre).
+With `--ui`, the console starts the node as usual, serves a page on `127.0.0.1` (port chosen
+by the system without `--ui-port`), displays its address (`Web console: http://127.0.0.1:…/?token=…`)
+and opens it in the default browser. The shell stays available in the terminal. The page and the
+shell each have their own session (`use` in one does not change the other).
 
-Par défaut, le nœud rejoint le cluster en membre lite. Il ne porte aucune partition, si bien qu'ouvrir ou fermer
-la console ne déclenche aucune migration. Les maps, structures et fichiers sont stockés par les
-membres de données, et les tâches de calcul tournent sur eux. Pour les héberger localement,
-lancez `legio-console --ui --data`.
+By default, the node joins the cluster as a lite member. It holds no partition, so opening or closing
+the console triggers no migration. The maps, structures and files are stored by the
+data members, and the computation tasks run on them. To host them locally,
+run `legio-console --ui --data`.
 
-**Depuis un autre membre.** Dans **Membres**, cliquez sur **Ouvrir** à la ligne de type
-`Console` pour retrouver la même vue. Le lien réutilise la session ouverte au lancement
-dans ce navigateur. Si la page répond 401, ouvrez d’abord le lien à usage unique affiché
-par la console. L’attribut `legio.console.url` contient uniquement l’adresse de la page
-et disparaît à sa fermeture. Avec l’écoute locale par défaut, le lien est proposé si le
-membre et le navigateur utilisent des adresses de boucle locale. « Web indisponible »
-indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lancement sans `--ui`.
+**From another member.** In **Membres** (Members), click **Ouvrir** (Open) on the row of type
+`Console` to get the same view. The link reuses the session opened at launch
+in this browser. If the page answers 401, first open the single-use link displayed
+by the console. The `legio.console.url` attribute contains only the address of the page
+and disappears when it closes. With the default local listening, the link is offered if the
+member and the browser use loopback addresses. "Web indisponible" (Web unavailable)
+means that no usable link is announced, in particular after a start without `--ui`.
 
-![legio-console --ui : membres](../docs/images/legio-console-ui.png)
-![legio-console --ui : map](../docs/images/legio-console-ui-maps.png)
+![legio-console --ui: members](../docs/images/legio-console-ui.png)
+![legio-console --ui: map](../docs/images/legio-console-ui-maps.png)
 
-| Page | Onglet | Contenu |
+| Page | Tab | Content |
 |---|---|---|
-| **Accueil** | | [Legio Observatory](../docs/reference/observability.fr.md#console-web) : état du cluster, courbe, derniers événements, répartition des données, diagnostic |
-| **Membres** | Liste | États, stockage, copies ; le volet d’un membre donne ses ressources JVM, ses copies et sa [maintenance](../docs/guides/maintenance.fr.md#depuis-la-console-web) |
-| | Liaisons | Tests directs depuis le membre embarqué et échanges entre deux membres |
-| | Flux | [Suivi d’une clé, réplication et trafic TCP animé](../docs/guides/observatory-flux.fr.md) |
-| | Consensus | [Groupes Raft, élections et verrous détenus](../docs/guides/observatory-cp.fr.md) |
-| | Redémarrage | [Redémarrage progressif](../docs/guides/rolling-restart.fr.md) de tous les serveurs |
-| | Accès | [Registre Trusted Nodes](../docs/guides/trusted-nodes.fr.md) |
-| **Partitions** | Grille | Les 271 partitions colorées par primaire, détail d'une partition |
-| | Équilibre | [Primaires, volume et activité](../docs/guides/observatory-partitions.fr.md) de chaque membre |
-| | Transferts | Copies en cours |
-| **Données** | Maps | [Comparer les maps](../docs/guides/map-explorer.fr.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
-| | Fichiers | `legio:/demo/…` : parcours, dépôt depuis le navigateur, téléchargement, `cat`, `mv`, `rm`, `mkdir` |
-| | Structures | Compteurs, ensembles, files (capacité, attente de `poll`), topics, identifiants |
-| **Calculs** | Jobs | [Historique et résultats](../docs/guides/compute-history.fr.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
-| | Détachés | [Calculs détachés](../docs/guides/compute.fr.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
-| | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/compute-history.fr.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
-| | Lots | [Lots durables](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) : résultats enregistrés, coût d’un arrêt, protection |
-| | SQL Studio | [Requêtes sur des fichiers Parquet](#sql-studio) |
-| | Lancer | `fill`, `total`, `top`, `where`, `nodes`, avec les tâches de la console |
-| | Applications | Applications déployées (retrait possible) |
-| **Journal** | | [Historique du service](../docs/guides/incidents.fr.md) et changements observés par la page |
+| **Accueil** (Home) | | [Legio Observatory](../docs/reference/observability.md#web-console): cluster state, curve, latest events, distribution of the data, diagnosis |
+| **Membres** (Members) | Liste (List) | States, storage, copies; the panel of a member gives its JVM resources, its copies and its [maintenance](../docs/guides/maintenance.md#from-the-web-console) |
+| | Liaisons (Links) | Direct tests from the embedded member and exchanges between two members |
+| | Flux (Flows) | [Tracking of a key, replication and animated TCP traffic](../docs/guides/observatory-flux.md) |
+| | Consensus | [Raft groups, elections and locks held](../docs/guides/observatory-cp.md) |
+| | Redémarrage (Restart) | [Rolling restart](../docs/guides/rolling-restart.md) of all the servers |
+| | Accès (Access) | [Trusted Nodes registry](../docs/guides/trusted-nodes.md) |
+| **Partitions** | Grille (Grid) | The 271 partitions colored by primary, detail of a partition |
+| | Équilibre (Balance) | [Primaries, volume and activity](../docs/guides/observatory-partitions.md) of each member |
+| | Transferts (Transfers) | Copies in progress |
+| **Données** (Data) | Maps | [Compare the maps](../docs/guides/map-explorer.md), paginated and filtered entries; **Écrire une entrée** (Write an entry) opens `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, with the consistency per operation; `clear`, replicated maps |
+| | Fichiers (Files) | `legio:/demo/…`: browsing, upload from the browser, download, `cat`, `mv`, `rm`, `mkdir` |
+| | Structures | Counters, sets, queues (capacity, `poll` wait), topics, identifiers |
+| **Calculs** (Computations) | Jobs | [History and results](../docs/guides/compute-history.md), graph of the stages, explained plan, durations, redistributed bytes, slow partitions and retries |
+| | Détachés (Detached) | [Detached](../docs/guides/compute.md#detach-a-computation-from-its-client) and scheduled computations, and services: state, stages, cancellation, deletion |
+| | Tâches (Tasks) | [Distributed tasks, CPU and allocations](../docs/guides/compute-history.md#follow-the-tasks-and-measure-their-resources) |
+| | Lots (Batches) | [Durable batches](../legio-batch/README.md#follow-a-batch-and-measure-the-risk): saved results, cost of a stop, protection |
+| | SQL Studio | [Queries on Parquet files](#sql-studio) |
+| | Lancer (Launch) | `fill`, `total`, `top`, `where`, `nodes`, with the tasks of the console |
+| | Applications | Deployed applications (can be removed) |
+| **Journal** | | [History of the service](../docs/guides/incidents.md) and changes observed by the page |
 
-Le bouton **Terminal**, en bas du menu, ouvre sur n’importe quelle page les commandes du shell avec la
-même sortie, guillemets compris, et l’historique avec ↑ et ↓.
+The **Terminal** button, at the bottom of the menu, opens the shell commands on any page with the
+same output, quotes included, and the history with ↑ and ↓.
 
-Les formulaires de commande utilisent le même shell et produisent la même sortie. Ils envoient
-les mots de la commande, ce qui permet des espaces et des guillemets
-dans une valeur. Ils traitent chaque saisie comme une donnée : le nom de la commande et les options
-que la page ajoute (`--ttl=120`, `--capacity=4`…) viennent d'abord, puis `--`, puis ce qui a été
-tapé. Une clé `--help`, une valeur `-42` ou un fichier `-f` sont donc écrits tels quels, et le
-résultat affiche la commande exécutée, par exemple `put --ttl=120 -- villes --help -42`. Dans le
-terminal, comme dans le shell, un mot qui commence par `-` reste une option : `put m k -42` répond
-`unknown option -42`, et `put m k -- -42` écrit `-42`. La valeur `-` seule de `put` désigne l'entrée
-standard, même après `--`, et n'est pas acceptée par la page.
+The command forms use the same shell and produce the same output. They send
+the words of the command, which allows spaces and quotes
+in a value. They treat each input as data: the name of the command and the options
+that the page adds (`--ttl=120`, `--capacity=4`…) come first, then `--`, then what was
+typed. A key `--help`, a value `-42` or a file `-f` are therefore written as they are, and the
+result displays the command that ran, for example `put --ttl=120 -- cities --help -42`. In the
+terminal, as in the shell, a word that starts with `-` stays an option: `put m k -42` answers
+`unknown option -42`, and `put m k -- -42` writes `-42`. The value `-` alone for `put` denotes standard
+input, even after `--`, and the page does not accept it.
 
-Une action qui supprime ou remplace des données demande une confirmation, puis affiche son résultat.
-Pour un dépôt de plusieurs fichiers, la page compte les envois réussis et nomme les fichiers en échec.
+An action that deletes or replaces data asks for a confirmation, then shows its result.
+For an upload of several files, the page counts the successful ones and names the files that failed.
 
-Les transferts de fichiers et le diagnostic réseau ont chacun leur route. Dans
-**Membres → Liaisons**, **Tester les liaisons** lance les pings depuis le membre embarqué, même s’il est lite.
-**Observer la liaison** montre les [flux TCP entre deux membres](../docs/guides/observatory-network.fr.md)
-au choix, même lorsque la console ne fait pas partie de cette paire.
-La page relève le CPU et le tas de la JVM locale toutes les deux secondes sur `GET /api/observatory`
-avec la session de la console. Le volet du membre interroge aussi les [ressources de sa JVM](../docs/guides/observatory-jvm.fr.md)
-par le transport du cluster. Le graphique de latence HTTP est réservé à `legio-server`.
-La vue du cluster arrive par Server-Sent Events. Le nœud lit `info --json` et `apps --json` chaque
-seconde tant qu'une page écoute, et n'envoie que ce qui a changé. Chaque page reçoit par sa propre
-connexion le dernier état : une page qui lit lentement saute les états manqués sans retenir les
-autres. Au plus 32 pages suivent la vue à la fois. Les documents JSON sont ceux des
-commandes. Le style, l'icône, la vue du cluster et la grille des partitions sont partagés avec la
-console web de `legio-server` (`legio-reports`, `io/fginc/legio/reports/ui/`), qui reste en lecture seule.
+The file transfers and the network diagnosis each have their own route. In
+**Membres → Liaisons** (Members → Links), **Tester les liaisons** (Test the links) starts the pings from the embedded member, even if it is lite.
+**Observer la liaison** (Observe the link) shows the [TCP flows between two members](../docs/guides/observatory-network.md)
+of your choice, even when the console is not part of this pair.
+The page reads the CPU and the heap of the local JVM every two seconds on `GET /api/observatory`
+with the session of the console. The panel of the member also queries the [resources of its JVM](../docs/guides/observatory-jvm.md)
+through the cluster transport. The HTTP latency chart is reserved for `legio-server`.
+The view of the cluster arrives through Server-Sent Events. The node reads `info --json` and `apps --json` every
+second as long as a page listens, and sends only what has changed. Each page receives the latest state through its own
+connection: a page that reads slowly skips the missed states without holding back the
+others. At most 32 pages follow the view at a time. The JSON documents are those of the
+commands. The style, the icon, the view of the cluster and the grid of partitions are shared with the web
+console of `legio-server` (`legio-reports`, `io/fginc/legio/reports/ui/`), which stays read-only.
 
-**Sécurité.** Deux jetons aléatoires de 256 bits sont tirés à chaque lancement. Le jeton de lien
-figure seulement dans l'URL affichée, et il ne sert qu'une fois : la première visite l'échange
-contre un cookie de session (`HttpOnly`, `SameSite=Strict`). Une page intermédiaire ouvre aussitôt
-la même adresse sans jeton. Cette navigation depuis la console permet à Safari d’envoyer le cookie
-même quand le lancement part d’un fichier local. Une deuxième visite avec le même lien reçoit 401,
-sauf dans le navigateur qui tient déjà la session. Le navigateur est ouvert
-sur un petit fichier privé (répertoire en 0700, fichier en 0600, supprimé dès que le lien a servi)
-qui mène à l'URL : le jeton ne figure jamais dans les arguments d'un processus, que tout utilisateur
-de la machine peut lire (`ps`, `/proc/<pid>/cmdline`). Avec `--no-browser`, ouvrez l'URL affichée
-vous-même ; pour une nouvelle session, relancez la console. Le cookie ouvre les lectures (page,
-fichiers, flux d'événements, téléchargements) ; toute autre requête doit porter le jeton de session
-dans l'en-tête `X-Legio-Token`, qu'une page d'un autre site ne peut pas ajouter : le cookie seul
-n'écrit jamais, même s'il part avec les requêtes d'un autre site local. Sinon, la réponse est 401.
-Les autres pages du navigateur et les autres utilisateurs de la machine n'ont donc pas accès à la
-console. La page s'interdit l'affichage en cadre et n'envoie pas de `Referer`. Elle écoute sur
-`127.0.0.1` par défaut. Avec `--ui-bind`, la console avertit que quiconque obtient l'URL peut lancer
-des commandes sur le nœud. Le trafic n'est pas chiffré : réservez cet usage à un réseau de confiance.
+**Security.** Two random 256-bit tokens are drawn at each launch. The link token
+appears only in the displayed URL, and it works only once: the first visit exchanges it
+for a session cookie (`HttpOnly`, `SameSite=Strict`). An intermediate page immediately opens
+the same address without the token. This navigation from the console lets Safari send the cookie
+even when the launch starts from a local file. A second visit with the same link receives 401,
+except in the browser that already holds the session. The browser is opened
+on a small private file (directory in 0700, file in 0600, deleted as soon as the link has been used)
+that leads to the URL: the token never appears in the arguments of a process, which any user
+of the machine can read (`ps`, `/proc/<pid>/cmdline`). With `--no-browser`, open the displayed URL
+yourself; for a new session, start the console again. The cookie opens the reads (page,
+files, event stream, downloads); any other request must carry the session token
+in the `X-Legio-Token` header, which a page of another site cannot add: the cookie alone
+never writes, even if it goes out with the requests of another local site. Otherwise, the response is 401.
+So the other pages of the browser and the other users of the machine have no access to the
+console. The page forbids its display in a frame and sends no `Referer`. It listens on
+`127.0.0.1` by default. With `--ui-bind`, the console warns that anyone who gets the URL can run
+commands on the node. The traffic is not encrypted: keep this use for a trusted network.
 
-**Quitter.** Le bouton « Quitter » de la page, ou `quit` tapé dans son terminal, fait quitter le
-cluster au nœud et arrête la console, shell compris. `quit` ou Ctrl-D dans le shell arrête aussi la
-page. Fermer le terminal ou tuer le processus (`SIGTERM`) fait également quitter le cluster
-proprement. Avec une entrée redirigée (`legio-console --ui < /dev/null`, lancement en arrière-plan),
-la page reste servie après la fin de l'entrée, jusqu'à « Quitter ».
+**Quit.** The "Quitter" (Quit) button of the page, or `quit` typed in its terminal, makes the node leave the
+cluster and stops the console, shell included. `quit` or Ctrl-D in the shell also stops the
+page. Closing the terminal or killing the process (`SIGTERM`) also makes the node leave the cluster
+cleanly. With a redirected input (`legio-console --ui < /dev/null`, start in the background),
+the page stays served after the end of the input, until "Quitter".
 
-| Route (session exigée) | Effet |
+| Route (session required) | Effect |
 |---|---|
-| `GET /?token=…` | Ouvre la session (cookie) et renvoie une page HTML qui ouvre `/` |
-| `GET /`, `GET /ui/<fichier>` | La page et ses fichiers |
-| `GET /api/events` | Flux SSE : `event: info` (document de `info --json`), `event: apps` (`apps --json`) |
-| `GET /api/trusted-nodes` | Décisions et échéances en lecture seule quand l’autorité a désigné ce profil |
-| `POST /api/network?peers=west,east` | [Diagnostic direct](../legio-server/README.md#diagnostic-réseau) sur un à huit pairs affichés |
-| `POST /api/run` | Formulaire `w=put&w=villes&w=FR&w=Paris` (mots d'une commande, analysés comme ceux du shell : options avant ou après, `--` les termine) ou `line=…` (terminal de la page) : `{"code":0,"output":"…","errors":"","finished":false,"prompt":"legio> "}` |
-| `GET /api/files?path=<rép>` | Répertoire de `legio:/demo/`, au format de `/api/files/demo` de `legio-server` |
-| `GET` ou `PUT /api/files/content?path=<fichier>` | Téléchargement, ou écriture du corps de la requête (répertoires parents créés) |
-| `GET /api/jobs`, `POST /api/jobs/cancel`, `POST /api/jobs/remove` | Calculs de `legio.jobs()` que ce membre peut lire. Formulaire `id=<id>` pour annuler ou supprimer : 403 sans le droit, 503 si le cluster refuse, comme pendant une coupure réseau |
-| `GET /api/sql/tables`, `GET /api/sql/table?path=<arbre>/<rép>` | Tables de [SQL Studio](#sql-studio), et colonnes de l’une d’elles |
-| `POST /api/sql/explain`, `POST /api/sql/run` | Formulaire `sql=SELECT …` : plan de la requête, ou son lancement. 409 si une autre est en cours |
-| `GET /api/sql/run`, `POST /api/sql/cancel` | État et lignes de la dernière requête. Annulation avec `id=<id>` |
-| `POST /api/quit` | Quitte le cluster et arrête la console |
+| `GET /?token=…` | Opens the session (cookie) and returns an HTML page that opens `/` |
+| `GET /`, `GET /ui/<file>` | The page and its files |
+| `GET /api/events` | SSE stream: `event: info` (document of `info --json`), `event: apps` (`apps --json`) |
+| `GET /api/trusted-nodes` | Decisions and expiry dates, read-only, when the authority has designated this profile |
+| `POST /api/network?peers=west,east` | [Direct diagnosis](../legio-server/README.md#network-diagnosis) on one to eight displayed peers |
+| `POST /api/run` | Form `w=put&w=cities&w=FR&w=Paris` (words of a command, parsed like those of the shell: options before or after, `--` ends them) or `line=…` (terminal of the page): `{"code":0,"output":"…","errors":"","finished":false,"prompt":"legio> "}` |
+| `GET /api/files?path=<dir>` | Directory of `legio:/demo/`, in the format of `/api/files/demo` of `legio-server` |
+| `GET` or `PUT /api/files/content?path=<file>` | Download, or write of the request body (parent directories created) |
+| `GET /api/jobs`, `POST /api/jobs/cancel`, `POST /api/jobs/remove` | Computations of `legio.jobs()` that this member can read. Form `id=<id>` to cancel or delete: 403 without the right, 503 if the cluster refuses, as during a network partition |
+| `GET /api/sql/tables`, `GET /api/sql/table?path=<tree>/<dir>` | Tables of [SQL Studio](#sql-studio), and columns of one of them |
+| `POST /api/sql/explain`, `POST /api/sql/run` | Form `sql=SELECT …`: plan of the query, or its run. 409 if another one is in progress |
+| `GET /api/sql/run`, `POST /api/sql/cancel` | State and rows of the last query. Cancellation with `id=<id>` |
+| `POST /api/quit` | Leaves the cluster and stops the console |
 
-`WebConsoleTest` vérifie l'API contre un cluster réel (console lite et deux membres de données), le
-refus sans jeton, le flux d'événements, et la page dans un navigateur sans fenêtre, chaque formulaire
-compris avec des saisies `--help`, `-x` et `-42`. Le test pilote
-par le protocole DevTools le Chrome, Chromium ou Edge installé, ou celui de `LEGIO_TEST_BROWSER`. Il est
-ignoré sans navigateur. `LEGIO_TEST_SCREENSHOTS=<dossier>` y enregistre les captures de chaque page.
+`WebConsoleTest` checks the API against a real cluster (lite console and two data members), the
+refusal without a token, the event stream, and the page in a headless browser, each form
+included with the inputs `--help`, `-x` and `-42`. Through the DevTools protocol, the test drives
+the installed Chrome, Chromium or Edge, or the one of `LEGIO_TEST_BROWSER`. It is
+skipped without a browser. `LEGIO_TEST_SCREENSHOTS=<folder>` saves the screenshots of each page there.
 
-## Plein écran
+## Full screen
 
-`legio-console tui`, ou `tui` dans le shell, occupe tout le terminal (écran alternatif de JLine,
-sans dépendance de plus). Les panneaux se rafraîchissent chaque seconde par l'API publique du nœud :
+`legio-console tui`, or `tui` in the shell, takes up the whole terminal (alternate screen of JLine,
+without any extra dependency). The panels refresh every second through the public API of the node:
 
-- **Members** : chaque membre, son état SWIM (`ALIVE`, `SUSPECT`, `DEAD`, `LEFT`), son rôle, ses
-  partitions primaires et copies, ses entrées et son incarnation. `*` marque ce nœud.
-- **Partitions** : redondance, partitions à risque, migrations en cours, puis le primaire et les
-  copies de chaque partition, avec l'état d'une copie qui n'est pas encore active.
-- **Maps** : entrées, octets, lectures réussies et manquées, écritures. Entrée sur une map affiche
-  ses entrées par pages, comme `list`.
-- **Structures** : le nombre de files et de topics du cluster, puis la valeur des compteurs, ensembles,
-  files et topics nommés par une commande depuis cet écran. L'API ne liste pas les structures d'un
+- **Members**: each member, its SWIM state (`ALIVE`, `SUSPECT`, `DEAD`, `LEFT`), its role, its
+  primary partitions and copies, its entries and its incarnation. `*` marks this node.
+- **Partitions**: redundancy, partitions at risk, migrations in progress, then the primary and the
+  copies of each partition, with the state of a copy that is not active yet.
+- **Maps**: entries, bytes, read hits and misses, writes. Enter on a map displays
+  its entries by page, like `list`.
+- **Structures**: the number of queues and topics of the cluster, then the value of the counters, sets,
+  queues and topics named by a command from this screen. The API does not list the structures of a
   cluster.
-- **Applications** : les applications déployées, dont les tâches de calcul de la console.
-- **Output** : le résultat des commandes.
-- **Logs** : le journal du nœud, tous les messages depuis INFO comme dans `legio-console.log`.
-  Ils ne s'affichent plus au-dessus de l'invite pendant ce temps.
+- **Applications**: the deployed applications, including the computation tasks of the console.
+- **Output**: the result of the commands.
+- **Logs**: the log of the node, all the messages from INFO up, as in `legio-console.log`.
+  They no longer appear above the prompt during this time.
 
-La ligne du bas exécute les commandes du shell, avec le même historique `~/.legio_history`,
-Ctrl-R, Tab et `use <map>`. Elle a le curseur au départ. Échap ou Tab sur une ligne vide passent
-aux panneaux, `:` ou Échap y reviennent.
+The bottom line runs the shell commands, with the same `~/.legio_history` history,
+Ctrl-R, Tab and `use <map>`. It has the cursor at the start. Esc, or Tab on an empty line, moves
+to the panels, `:` or Esc comes back.
 
-| Touches | Ligne de commande | Panneaux |
+| Keys | Command line | Panels |
 |---|---|---|
-| Tab, Maj-Tab | complète la ligne ; vide, passe aux panneaux | panneau suivant, précédent |
-| Gauche, Droite | déplacent le curseur | panneau voisin ; page voisine des entrées d'une map |
-| Haut, Bas | historique | défilement ; sélection d'une map |
-| PgPréc, PgSuiv | défilent la sortie | défilent le panneau ; page des entrées d'une map |
-| Début, Fin | début, fin de ligne | premier, dernier message (la fin suit les nouveaux) |
-| Entrée | exécute la commande | entrées de la map choisie |
-| Échap | panneaux (annule une recherche Ctrl-R) | retour à la liste des maps, puis à la ligne de commande |
-| Ctrl-R, Ctrl-G | recherche dans l'historique, annulation | |
-| Ctrl-A, Ctrl-E, Ctrl-K, Ctrl-U, Ctrl-W, Ctrl-C | édition, Ctrl-C vide la ligne | |
-| Ctrl-L | redessine l'écran | redessine l'écran |
-| `q`, Ctrl-D | Ctrl-D sur une ligne vide quitte | quittent |
+| Tab, Shift-Tab | completes the line; when empty, moves to the panels | next, previous panel |
+| Left, Right | move the cursor | neighboring panel; neighboring page of the entries of a map |
+| Up, Down | history | scrolling; selection of a map |
+| PgUp, PgDn | scroll the output | scroll the panel; page of the entries of a map |
+| Home, End | start, end of line | first, last message (the end follows the new ones) |
+| Enter | runs the command | entries of the selected map |
+| Esc | panels (cancels a Ctrl-R search) | back to the list of maps, then to the command line |
+| Ctrl-R, Ctrl-G | search in the history, cancel | |
+| Ctrl-A, Ctrl-E, Ctrl-K, Ctrl-U, Ctrl-W, Ctrl-C | editing, Ctrl-C clears the line | |
+| Ctrl-L | redraws the screen | redraws the screen |
+| `q`, Ctrl-D | Ctrl-D on an empty line quits | quit |
 
-`q`, Ctrl-D ou `quit` ferment l'écran. Lancé par `legio-console tui`, le nœud transmet alors ses
-données et quitte le cluster. Depuis le shell, on retrouve l'invite et `quit` quitte le cluster.
-L'écran suit le redimensionnement du terminal et demande au moins 60 colonnes sur 16 lignes. Les
-couleurs suivent `LEGIO_LOG_COLOR` et `NO_COLOR`. Sans couleurs, le panneau actif garde son double
-cadre et la map choisie sa vidéo inverse. Avec une entrée ou une sortie redirigée, par exemple
-`./gradlew console` ou un script, `tui` refuse avec un message et le code 2.
+`q`, Ctrl-D or `quit` close the screen. Started by `legio-console tui`, the node then hands over its
+data and leaves the cluster. From the shell, you get the prompt back and `quit` leaves the cluster.
+The screen follows the resizing of the terminal and needs at least 60 columns by 16 lines. The
+colors follow `LEGIO_LOG_COLOR` and `NO_COLOR`. Without colors, the active panel keeps its double
+border and the selected map its reverse video. With a redirected input or output, for example
+`./gradlew console` or a script, `tui` refuses with a message and code 2.
 
-Une commande s'exécute comme dans le shell : une commande longue retient le clavier, pas les
-panneaux. Exemple avec un `legio-server` comme second membre, après `fill 200`, `total` et
-`queue offer jobs build --capacity 10` :
+A command runs as in the shell: a long command holds the keyboard, not the
+panels. Example with a `legio-server` as the second member, after `fill 200`, `total` and
+`queue offer jobs build --capacity 10`:
 
 ```
  legio  cluster 'demo'  node 127.0.0.1:27317  2 members  redundancy SAFE  ACTIVE                               17:05:21
@@ -336,25 +340,25 @@ legio>
 
 ## SQL Studio
 
-**Calculs → SQL Studio** interroge en SQL des fichiers Parquet, sans déclarer leurs colonnes : elles sont lues dans les
-fichiers. Il interroge aussi les maps de `Row` dont l’application a déclaré les colonnes.
+**Calculs → SQL Studio** (Computations → SQL Studio) queries Parquet files in SQL, without declaring their columns: they are read from the
+files. It also queries the maps of `Row` whose columns the application has declared.
 
 ```bash
-legio-console --ui          # rejoint les legio-server
-legio-console --ui --data   # seule, sur un poste
+legio-console --ui          # joins the legio-server members
+legio-console --ui --data   # alone, on one machine
 ```
 
-1. **Charger un fichier Parquet** envoie `ventes.parquet` de votre poste vers `legio:/demo/tables/ventes/`. Il devient la
-   table `ventes`, et la page prépare une requête.
-2. Complétez la requête, puis **Exécuter** ou Ctrl + Entrée. **Expliquer** montre, sans rien calculer, les étapes
-   dans les termes de la requête : lectures, filtres, jointures, regroupements. Le plan technique est repliable en dessous.
-3. **Jointures** choisit comment réunir deux tables : voir [Comparer les jointures](#comparer-les-jointures).
-4. **Voir l’exécution** ouvre le job, avec ses étapes et la part de chaque membre.
+1. **Charger un fichier Parquet** (Upload a Parquet file) sends `ventes.parquet` from your machine to `legio:/demo/tables/ventes/`. It becomes the
+   table `ventes` (sales), and the page prepares a query.
+2. Complete the query, then **Exécuter** (Run) or Ctrl + Enter. **Expliquer** (Explain) shows, without computing anything, the steps
+   in the terms of the query: reads, filters, joins, groupings. The technical plan can be unfolded below.
+3. **Jointures** (Joins) chooses how to bring two tables together: see [Compare the joins](#compare-the-joins).
+4. **Voir l’exécution** (See the run) opens the job, with its stages and the share of each member.
 
-L’éditeur est [Monaco](https://microsoft.github.io/monaco-editor/), celui de VS Code, inclus dans la console : il fonctionne sans
-Internet. Il colore le SQL et souligne l’erreur d’une requête refusée. Ctrl + Espace propose les tables, les colonnes des
-tables de la requête et les mots acceptés par `legio-sql`. Les colonnes d’une URL ne sont pas proposées. F1 liste les
-autres commandes : rechercher, remplacer, plusieurs curseurs…
+The editor is [Monaco](https://microsoft.github.io/monaco-editor/), that of VS Code, included in the console: it works without
+the Internet. It colors the SQL and underlines the error of a refused query. Ctrl + Space suggests the tables, the columns of the
+tables of the query and the words accepted by `legio-sql`. The columns of a URL are not suggested. F1 lists the
+other commands: find, replace, multiple cursors…
 
 ```sql
 SELECT ville, COUNT(*) AS nb, SUM(montant) AS total
@@ -362,73 +366,73 @@ FROM ventes
 GROUP BY ville
 ```
 
-`FROM` et `JOIN` acceptent :
+`FROM` and `JOIN` accept:
 
-| Écriture | Données lues |
+| Syntax | Data read |
 |---|---|
-| `ventes` | Dossier `ventes` ou `ventes.parquet` d’une arborescence `legio:/`. S’il y en a plusieurs, la requête est refusée |
-| `"legio:/data/ventes"` | Tous les fichiers `.parquet` de ce dossier, sans ses sous-dossiers |
-| `"legio:/data/ventes/2026.parquet"` | Ce fichier |
-| `clients` ou `"map:clients"` | Valeurs `Row` de la map `clients`, si ses colonnes sont déclarées |
-| `clients` ou `"jdbc:clients"` | Table `clients` d’une base, si la console la [déclare](#tables-dune-base-de-données) |
-| `"https://exemple.org/ventes.parquet"` | Ce fichier, 512 Mio au plus |
+| `ventes` | Folder `ventes` or file `ventes.parquet` of a `legio:/` tree. If there are several, the query is refused |
+| `"legio:/data/ventes"` | All the `.parquet` files of this folder, without its subfolders |
+| `"legio:/data/ventes/2026.parquet"` | This file |
+| `clients` or `"map:clients"` | `Row` values of the map `clients`, if its columns are declared |
+| `clients` or `"jdbc:clients"` | Table `clients` of a database, if the console [declares](#tables-of-a-database) it |
+| `"https://exemple.org/ventes.parquet"` | This file, at most 512 MiB |
 
-Dans l’onglet **Fichiers**, **Interroger en SQL** prépare une requête sur le fichier choisi.
+In the **Fichiers** (Files) tab, **Interroger en SQL** (Query in SQL) prepares a query on the selected file.
 
-- **Maps.** Une map ne décrit pas ses colonnes : l’application les déclare une fois pour le cluster, avec
-  [`SqlMaps`](../legio-sql/README.md#sources). La map rejoint alors la liste des tables. Sa clé n’est pas une colonne. Si un fichier
-  Parquet porte le même nom, écrivez `"map:clients"`.
-- **URL.** La console télécharge le fichier dans `legio:/sql-studio/` pour que les membres puissent le lire. Elle le garde
-  tant que le serveur le dit inchangé et l’efface en s’arrêtant. Une console tuée laisse ses copies. La console ouvre l’URL
-  depuis son réseau : une session peut donc lire un fichier Parquet que seule cette machine atteint.
-- **Limites.** Une requête à la fois, 30 secondes de calcul, 200 lignes et 1 Mio affichés. Une requête sans
-  agrégat s’arrête dès que chaque tâche a donné assez de lignes. L’aperçu ne réduit pas le coût d’une agrégation.
-- **Lecture répartie.** Une tâche lit un groupe de lignes. Un fichier à un seul groupe est lu par un seul membre.
-- **Colonnes.** Une colonne d’un [type non pris en charge](../legio-sql/README.md#sources), comme un horodatage ou une liste, est
-  signalée et absente des requêtes, `SELECT *` compris. Le résultat nomme les colonnes ainsi ignorées. Le résultat affiche le type de chaque colonne, même sans aucune ligne.
-- **SQL.** Lecture seule, avec la [syntaxe de `legio-sql`](../legio-sql/README.md#sql-accepté).
-- **Droits.** La session voit toutes les arborescences, comme le terminal de la page. Celui qui prépare la requête est un
-  membre du cluster : il lui faut le secret du cluster et il a accès à toutes les données. Il n’existe pas d’accès SQL
-  restreint à quelques tables.
-- **Depuis un poste qui n’atteint pas les membres.** Lancez la console sur une machine du réseau des membres avec
-  `--ui --ui-port 8090 --no-browser`. Ouvrez un tunnel (`ssh -L 8090:127.0.0.1:8090 machine`), puis l’adresse affichée.
-- **Depuis une application.** `LegioSql.on(DatasetClient.connect(node))`
-  [prépare la requête](../docs/guides/modules.fr.md#exemple--du-sql-dans-une-application) chez elle et la fait exécuter par les serveurs.
-- **Plusieurs consoles.** Chacune a sa session et sa requête : une autre console ne peut ni lire son résultat ni l’annuler. Elle
-  voit le job dans la liste, sans le texte de la requête.
-- **Session expirée.** Une console redémarrée ne reconnaît plus la page ouverte. La page le dit et garde votre requête : copiez-la,
-  puis ouvrez la nouvelle adresse affichée par `legio-console`. Rien n’est relancé.
-- **Membres.** Tout membre où Dataset est activé peut exécuter une part des requêtes, consoles comprises, même sans
-  héberger de données : il lui faut `legio-sql`, sinon elles échouent. `legio-server` et la console l’incluent. Ajoutez-le aux
-  applications qui activent Dataset, et mettez à jour les serveurs plus anciens.
+- **Maps.** A map does not describe its columns: the application declares them once for the cluster, with
+  [`SqlMaps`](../legio-sql/README.md#sources). The map then joins the list of tables. Its key is not a column. If a Parquet
+  file has the same name, write `"map:clients"`.
+- **URL.** The console downloads the file to `legio:/sql-studio/` so that the members can read it. It keeps it
+  as long as the server says it is unchanged and deletes it when it stops. A killed console leaves its copies. The console opens the URL
+  from its own network: so a session can read a Parquet file that only this machine reaches.
+- **Limits.** One query at a time, 30 seconds of computation, 200 rows and 1 MiB displayed. A query without an
+  aggregate stops as soon as each task has given enough rows. The preview does not reduce the cost of an aggregation.
+- **Distributed read.** One task reads one row group. A file with a single group is read by a single member.
+- **Columns.** A column of an [unsupported type](../legio-sql/README.md#sources), such as a timestamp or a list, is
+  reported and absent from the queries, `SELECT *` included. The result names the columns ignored in this way. The result displays the type of each column, even without any row.
+- **SQL.** Read-only, with the [syntax of `legio-sql`](../legio-sql/README.md#accepted-sql).
+- **Rights.** The session sees all the trees, like the terminal of the page. Whoever prepares the query is a
+  member of the cluster: they need the cluster secret and have access to all the data. There is no SQL access
+  restricted to a few tables.
+- **From a machine that does not reach the members.** Start the console on a machine in the network of the members with
+  `--ui --ui-port 8090 --no-browser`. Open a tunnel (`ssh -L 8090:127.0.0.1:8090 machine`), then the displayed address.
+- **From an application.** `LegioSql.on(DatasetClient.connect(node))`
+  [prepares the query](../docs/guides/modules.md#example-sql-in-an-application) on its side and has the servers run it.
+- **Several consoles.** Each one has its session and its query: another console can neither read its result nor cancel it. It
+  sees the job in the list, without the text of the query.
+- **Expired session.** A restarted console no longer recognizes the open page. The page says so and keeps your query: copy it,
+  then open the new address displayed by `legio-console`. Nothing is run again.
+- **Members.** Any member where Dataset is enabled can run a share of the queries, consoles included, even without
+  hosting data: it needs `legio-sql`, otherwise they fail. `legio-server` and the console include it. Add it to the
+  applications that enable Dataset, and update the older servers.
 
-### Comparer les jointures
+### Compare the joins
 
-Une petite table peut être copiée sur chaque membre, ou les deux tables redistribuées par clé. Le résultat est le même. La
-liste **Jointures** offre trois choix, valables pour toutes les jointures de la requête :
+A small table can be copied to each member, or both tables redistributed by key. The result is the same. The
+**Jointures** list offers three choices, valid for all the joins of the query:
 
-| Choix | Effet |
+| Choice | Effect |
 |---|---|
-| Choix automatique (par défaut) | Copie une table estimée à 16 Mio au plus, comme [`legio-sql`](../legio-sql/README.md#jointures) |
-| Copier la petite table | Copie jusqu’à 64 Mio. Chaque membre garde la copie sur son tas pendant la requête |
-| Redistribuer les deux tables | Ne copie jamais |
+| Choix automatique (Automatic choice, the default) | Copies a table estimated at 16 MiB at most, like [`legio-sql`](../legio-sql/README.md#joins) |
+| Copier la petite table (Copy the small table) | Copies up to 64 MiB. Each member keeps the copy on its heap during the query |
+| Redistribuer les deux tables (Redistribute both tables) | Never copies |
 
-Une map, une table JDBC ou le résultat d’une autre jointure ne sont jamais copiés : la page dit alors que la copie est impossible.
+A map, a JDBC table or the result of another join are never copied: the page then says that the copy is impossible.
 
-Après l’exécution, la page affiche pour chaque jointure la stratégie prévue et celle utilisée. Elles diffèrent quand une table
-lue dépasse la limite : la copie est abandonnée et la requête recommence en redistribuant toutes les tables.
+After the run, the page displays for each join the planned strategy and the one used. They differ when a table that was
+read exceeds the limit: the copy is abandoned and the query starts again, redistributing all the tables.
 
-Exécutez la même requête avec un autre choix : le tableau garde la dernière exécution de chacun, jusqu’à ce que le texte change.
+Run the same query with another choice: the table keeps the last run of each one, until the text changes.
 
-- **Durée du calcul.** Du lancement du job à sa dernière ligne, sans la préparation, avec l’essai abandonné s’il y en a un. Une
-  première exécution est souvent plus lente : relancez avant de conclure.
-- **Écrit pour l’échange.** Octets préparés pour être copiés ou redistribués. Une copie n’y compte qu’une fois.
-- **Reçu d’autres membres.** Octets qui ont changé de membre : une copie compte pour chaque membre qui l’a reçue. `0 o` est une
-  mesure, normale sur un seul membre. `non mesuré` signifie que la mesure manque.
+- **Durée du calcul** (Computation time). From the launch of the job to its last row, without the preparation, with the abandoned attempt if there is one. A
+  first run is often slower: run it again before you draw a conclusion.
+- **Écrit pour l’échange** (Written for the exchange). Bytes prepared to be copied or redistributed. A copy counts only once here.
+- **Reçu d’autres membres** (Received from other members). Bytes that changed member: a copy counts for each member that received it. `0 o` (0 bytes) is a
+  measurement, normal on a single member. `non mesuré` (not measured) means that the measurement is missing.
 
-### Tables d’une base de données
+### Tables of a database
 
-Un fichier de propriétés donne la connexion. La console trouve elle-même les tables et les vues, avec leurs colonnes :
+A properties file gives the connection. The console finds the tables and the views by itself, with their columns:
 
 ```properties
 database.boutique.url=jdbc:postgresql://db/boutique
@@ -437,96 +441,96 @@ database.boutique.password-variable=BOUTIQUE_PASSWORD
 ```
 
 ```bash
-legio-console --ui --sql-databases=databases.properties      # ou LEGIO_SQL_DATABASES
+legio-console --ui --sql-databases=databases.properties      # or LEGIO_SQL_DATABASES
 ```
 
-- **Tables.** « Actualiser les tables » relit la liste, limitée à 1 000 tables par base. Une requête nomme une table `clients`, ou
-  `"jdbc:boutique.public.clients"` si une autre porte le même nom. Une base qui ne répond pas en 5 secondes est signalée, sans bloquer
-  les autres tables.
-- **Mot de passe.** Le fichier donne le nom d’une variable d’environnement, jamais le mot de passe. Chaque serveur et la console
-  lisent cette variable chez eux. Une URL qui contient un mot de passe est refusée au démarrage. La page ne reçoit que les noms des
-  tables et des bases ; une erreur de la base peut toutefois citer son adresse ou l’utilisateur.
-- **Droits.** Toute session de la console lit ce que l’utilisateur de la base peut lire. Donnez-lui un accès en lecture, limité aux
-  tables à proposer. PostgreSQL liste aussi les tables interdites, sauf avec `?hideUnprivilegedObjects=true` dans l’URL.
-- **Pilote JDBC.** Il n’est pas fourni. Copiez son fichier `.jar` dans un dossier `drivers` de la console et de chaque `legio-server`,
-  puis redémarrez-les. Une installation par Gradle l’attend à côté de `lib`. Avec l’image Docker de `legio-server`, montez dans `/app/drivers` un dossier qui le contient. Avec les
-  archives des versions publiées, créez le dossier `drivers` : `legio-server/lib/app/drivers` sous Linux,
-  `legio-server.app/Contents/app/drivers` sous macOS, `legio-server\app\drivers` sous Windows, et de même pour `legio-console`.
-  Toute application où Dataset est activé et qui contient `legio-sql` en a aussi besoin.
-- **Réseau.** La console et tous ces membres se connectent à la base. Ajoutez à l’URL le délai de connexion de votre pilote, comme
-  `?connectTimeout=5` pour PostgreSQL : sinon une base injoignable peut faire attendre longtemps.
-- **Lecture.** Une seule tâche lit une table. La base n’envoie que les colonnes utiles et applique une partie du `WHERE`. Annuler la
-  requête, ou dépasser 30 secondes, arrête aussi celle de la base.
-- **Colonnes.** Les types viennent de la base. Ceux que SQL Studio ne lit pas, comme un horodatage, un `UUID` ou un `NUMERIC` sans
-  précision, sont signalés et absents des requêtes.
+- **Tables.** "Actualiser les tables" (Refresh the tables) reads the list again, limited to 1,000 tables per database. A query names a table `clients`, or
+  `"jdbc:boutique.public.clients"` if another one has the same name. A database that does not answer within 5 seconds is reported, without blocking
+  the other tables.
+- **Password.** The file gives the name of an environment variable, never the password. Each server and the console
+  read this variable on their own side. A URL that contains a password is refused at startup. The page receives only the names of the
+  tables and the databases; however, an error from the database can quote its address or the user.
+- **Rights.** Any session of the console reads what the database user can read. Give this user read access, limited to the
+  tables to offer. PostgreSQL also lists the forbidden tables, except with `?hideUnprivilegedObjects=true` in the URL.
+- **JDBC driver.** It is not provided. Copy its `.jar` file into a `drivers` folder of the console and of each `legio-server`,
+  then restart them. An installation through Gradle expects it next to `lib`. With the Docker image of `legio-server`, mount a folder that contains it in `/app/drivers`. With the
+  archives of the published versions, create the `drivers` folder: `legio-server/lib/app/drivers` on Linux,
+  `legio-server.app/Contents/app/drivers` on macOS, `legio-server\app\drivers` on Windows, and the same for `legio-console`.
+  Any application where Dataset is enabled and that contains `legio-sql` needs it too.
+- **Network.** The console and all these members connect to the database. Add the connection timeout of your driver to the URL, such as
+  `?connectTimeout=5` for PostgreSQL: otherwise an unreachable database can make you wait a long time.
+- **Read.** A single task reads a table. The database sends only the useful columns and applies part of the `WHERE`. Canceling the
+  query, or exceeding 30 seconds, also stops that of the database.
+- **Columns.** The types come from the database. Those that SQL Studio does not read, such as a timestamp, a `UUID` or a `NUMERIC` without
+  precision, are reported and absent from the queries.
 
-### Modifier cet écran
+### Change this screen
 
-SQL Studio est un module React en TypeScript, dans [`src/main/web`](src/main/web). Le reste de la page est en JavaScript simple.
-Gradle télécharge Node.js, installe les paquets de `package-lock.json`, puis compile : `./gradlew :legio-console:installDist`
-suffit. Node.js ne sert qu’au build ; à l’exécution, la console envoie des fichiers au navigateur.
+SQL Studio is a React module in TypeScript, in [`src/main/web`](src/main/web). The rest of the page is in plain JavaScript.
+Gradle downloads Node.js, installs the packages of `package-lock.json`, then compiles: `./gradlew :legio-console:installDist`
+is enough. Node.js is used only for the build; at run time, the console sends files to the browser.
 
 ## Configuration
 
-La console lit les [variables du cœur](../docs/reference/configuration.fr.md#configuration), notamment
-`LEGIO_CLUSTER_NAME`, `LEGIO_SEEDS` si le multicast est bloqué, `LEGIO_LITE_MEMBER=false` pour un
-membre de données, `LEGIO_BANNER`…
+The console reads the [variables of the core](../docs/reference/configuration.md#configuration), in particular
+`LEGIO_CLUSTER_NAME`, `LEGIO_SEEDS` if multicast is blocked, `LEGIO_LITE_MEMBER=false` for a
+data member, `LEGIO_BANNER`…
 
-| Variable | Défaut | Effet |
+| Variable | Default | Effect |
 |---|---|---|
-| `LEGIO_CONSOLE_LOG` | `legio-console.log` du dossier courant | Fichier des logs du nœud (ajouté à la fin, tous les niveaux depuis INFO) |
-| `LEGIO_LOG_COLOR` | `auto` | Couleurs de l'écran : `auto` (terminal, sans `NO_COLOR`), `always`, `never` |
-| `LEGIO_UPDATE_CHECK` | `true` | Signale une [nouvelle version](../docs/reference/configuration.fr.md#nouvelle-version-disponible) de Legio dans un terminal interactif |
-| `LEGIO_UI_THEME` | `neutre` | Couleurs, polices et icône de la page de `--ui`. Un nom inconnu arrête la console |
+| `LEGIO_CONSOLE_LOG` | `legio-console.log` in the current folder | Log file of the node (appended at the end, all the levels from INFO up) |
+| `LEGIO_LOG_COLOR` | `auto` | Colors of the screen: `auto` (terminal, without `NO_COLOR`), `always`, `never` |
+| `LEGIO_UPDATE_CHECK` | `true` | Reports a [new version](../docs/reference/configuration.md#new-version-available) of Legio in an interactive terminal |
+| `LEGIO_UI_THEME` | `neutre` | Colors, fonts and icon of the `--ui` page. An unknown name stops the console |
 
-Le lanceur passe `--enable-native-access=ALL-UNNAMED` à la JVM, pour le fournisseur de terminal FFM de
-JLine (sinon Java affiche un avertissement).
+The launcher passes `--enable-native-access=ALL-UNNAMED` to the JVM, for the FFM terminal provider of
+JLine (otherwise Java displays a warning).
 
-## Voir aussi
+## See also
 
-[Référence](../REFERENCE.fr.md#essayer) · [ARCHITECTURE.md](../ARCHITECTURE.md) · les démos de
-[`legio-examples`](../legio-examples/README.md) montrent les mêmes fonctions en code (`map`, `files`,
-`compute`, `lite`) ; la console n'a pas de démo propre.
+[Reference](../docs/REFERENCE.md#try-it) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) · the demos of
+[`legio-examples`](../legio-examples/README.md) show the same functions in code (`map`, `files`,
+`compute`, `lite`); the console has no demo of its own.
 
-## Commandes partagées avec `legio`
+## Commands shared with `legio`
 
-La console et la ligne de commande `legio` partagent ces commandes. Elles sont décrites une fois,
-dans le README de [`legio-cli`](../legio-cli/README.md). Dans la console, retirez le préfixe `legio`.
+The console and the `legio` command line share these commands. They are described once,
+in the README of [`legio-cli`](../legio-cli/README.md). In the console, remove the `legio` prefix.
 
-| Pour | Commandes | Description |
+| To | Commands | Description |
 | --- | --- | --- |
-| interroger une map et gérer ses index | `query`, `index` | [Requêtes et index](../legio-cli/README.md#requêtes-et-index) |
-| parcourir et transférer des fichiers | `trees`, `ls`, `stat`, `upload`, `download` | [Arborescences et transferts](../legio-cli/README.md#arborescences-et-transferts) |
-| lire l’état du cluster | `members`, `partitions`, `migrations`, `quorum`, `metrics`, `attribute`, `state` | [Administration du cluster](../legio-cli/README.md#administration-du-cluster) |
-| suivre les calculs et les applications | `task`, `job`, `cron`, `service`, `apps` | [Jobs et applications](../legio-cli/README.md#jobs-et-applications) |
-| sauvegarder et restaurer | `backup`, `restore`, `persistence` | [État, sauvegarde et restauration](../legio-cli/README.md#état-sauvegarde-et-restauration) |
-| lancer et suivre un job Dataset | `dataset` | [Jobs Dataset](../legio-cli/README.md#jobs-dataset-et-suivi-des-étapes) |
+| query a map and manage its indexes | `query`, `index` | [Queries and indexes](../legio-cli/README.md#queries-and-indexes) |
+| browse and transfer files | `trees`, `ls`, `stat`, `upload`, `download` | [Trees and transfers](../legio-cli/README.md#trees-and-transfers) |
+| read the cluster state | `members`, `partitions`, `migrations`, `quorum`, `metrics`, `attribute`, `state` | [Cluster administration](../legio-cli/README.md#cluster-administration) |
+| follow the computations and the applications | `task`, `job`, `cron`, `service`, `apps` | [Jobs and applications](../legio-cli/README.md#jobs-and-applications) |
+| back up and restore | `backup`, `restore`, `persistence` | [State, backup and restore](../legio-cli/README.md#state-backup-and-restore) |
+| run and follow a Dataset job | `dataset` | [Dataset jobs](../legio-cli/README.md#dataset-jobs-and-stage-tracking) |
 
-## Administration du cluster
+## Cluster administration
 
-Dans la fiche du serveur, **Mettre en maintenance** et **Réintégrer le nœud**
-fonctionnent directement entre processus locaux du même compte avec les réglages
-par défaut. Avec Trusted Nodes, l’autorité désigne le profil de maintenance via
-`LEGIO_MAINTENANCE_ADMIN`. Les déploiements par jeton conservent
-`LEGIO_MAINTENANCE_SERVERS` et `LEGIO_TOKEN_FILE` dans la console. Le [guide de maintenance](../docs/guides/maintenance.fr.md)
-décrit la configuration et le suivi. Quand le dernier contrôle indique `READY`,
-les boutons **Arrêter** et **Redémarrer** apparaissent. Chaque action demande
-confirmation. Le redémarrage nécessite `legio-server --supervise` et maintient
-le serveur en maintenance jusqu’à sa réintégration.
+In the panel of the server, **Mettre en maintenance** (Put into maintenance) and **Réintégrer le nœud** (Bring the node back)
+work directly between local processes of the same account with the default
+settings. With Trusted Nodes, the authority designates the maintenance profile through
+`LEGIO_MAINTENANCE_ADMIN`. The deployments with a token keep
+`LEGIO_MAINTENANCE_SERVERS` and `LEGIO_TOKEN_FILE` in the console. The [maintenance guide](../docs/guides/maintenance.md)
+describes the configuration and the follow-up. When the last check says `READY`,
+the **Arrêter** (Stop) and **Redémarrer** (Restart) buttons appear. Each action asks for
+confirmation. The restart needs `legio-server --supervise` and keeps
+the server in maintenance until it is brought back.
 
-[`doctor [--json]`](../legio-cli/README.md#diagnostic-avec-doctor) vérifie le réseau, les copies,
-le stockage, la mémoire hors tas et la configuration en lecture seule. La collecte dure au plus
-cinq secondes sur le nœud déjà démarré. Le lanceur `legio-console` rejoint le cluster au démarrage.
-Dans Observatory, retrouvez ces contrôles avec [**Accueil → Diagnostic**](../docs/guides/doctor.fr.md).
-Pour diagnostiquer sans ajouter de membre, utilisez `legio doctor` par HTTP.
+[`doctor [--json]`](../legio-cli/README.md#diagnostics-with-doctor) checks the network, the copies,
+the storage, the off-heap memory and the configuration, read-only. The collection lasts at most
+five seconds on the node that is already started. The `legio-console` launcher joins the cluster at startup.
+In Observatory, find these checks with [**Accueil → Diagnostic** (Home → Diagnosis)](../docs/guides/doctor.md).
+To run a diagnosis without adding a member, use `legio doctor` over HTTP.
 
-### Vérifier les liaisons depuis ce membre
+### Check the links from this member
 
-Dans la console Java, `network` teste directement chacun des autres membres connus comme
-`ALIVE` ou `SUSPECT`, y compris les membres lite. Pour limiter le test à une cible, passez
-son identifiant complet affiché par `members --json`. La commande n’accepte aucune adresse
-libre. Dans cet exemple, les membres `west` et `east` se découvrent via `hub`.
-Pour tester uniquement la liaison de `west` vers `east`, utilisez `network east`.
+In the Java console, `network` directly tests each of the other members known as
+`ALIVE` or `SUSPECT`, lite members included. To limit the test to one target, pass
+its full identifier displayed by `members --json`. The command accepts no free-form
+address. In this example, the members `west` and `east` discover each other through `hub`.
+To test only the link from `west` to `east`, use `network east`.
 
 ```text
 legio> network
@@ -536,85 +540,85 @@ west@10.1.0.2:5701 local SYNCING copies: 1 partitions [2]
 network failed: LegioException: 1 of 2 direct probes failed
 ```
 
-Ici, `west` connaît `east` mais n’a reçu aucune réponse directe à temps. Chaque ligne donne
-l’heure de départ en UTC, le sens de la requête, l’état connu au début du diagnostic et le
-résultat. La console envoie un seul ping Legio par cible, sans relais ni nouvel essai, avec
-le secret et TLS si configurés. Jusqu’à 16 requêtes peuvent être en cours en même temps.
+Here, `west` knows `east` but received no direct response in time. Each line gives
+the start time in UTC, the direction of the request, the state known at the start of the diagnosis and the
+result. The console sends a single Legio ping per target, without a relay or a retry, with
+the secret and TLS if they are configured. Up to 16 requests can be in progress at the same time.
 
-- `REACHABLE` confirme la réponse de la cible. Pour vérifier le sens inverse, lancez
-  `network west` depuis la console de `east`.
-- `TIMEOUT` indique que le délai `LEGIO_PROBE_TIMEOUT_MS` a expiré. `NO_ACK` indique
-  une réponse sans confirmation. `FAILED` donne le type d’erreur de la requête.
-- `MEMBER_CHANGED` signale que la cible a changé ou quitté la vue locale avant l’envoi.
+- `REACHABLE` confirms the response of the target. To check the opposite direction, run
+  `network west` from the console of `east`.
+- `TIMEOUT` means that the `LEGIO_PROBE_TIMEOUT_MS` timeout has expired. `NO_ACK` means
+  a response without confirmation. `FAILED` gives the type of error of the request.
+- `MEMBER_CHANGED` reports that the target changed or left the local view before the send.
 
-La première ligne compte les copies locales en cours de synchronisation et indique jusqu’à
-16 partitions concernées. Un membre lite comme `hub` affiche toujours zéro copie locale.
-Le code de sortie vaut 3 si un test échoue, 2 pour une cible invalide et 0 en cas de succès
-ou sans autre membre à tester.
+The first line counts the local copies being synchronized and gives up to
+16 partitions concerned. A lite member such as `hub` always displays zero local copies.
+The exit code is 3 if a test fails, 2 for an invalid target and 0 on success
+or when there is no other member to test.
 
-#### Vérifier le retour à la normale entre deux réseaux
+#### Check the return to normal between two networks
 
-1. Lancez `network` sur chacun des membres de données. Si les deux atteignent `hub` mais que
-   `west → east` et `east → west` échouent, vérifiez les adresses annoncées, les routes et les
-   ports TCP entre les deux réseaux. Le membre commun permet la découverte sans relayer les
-   requêtes ni les copies de partitions.
-2. Sur `hub`, lancez `migrations` pour identifier les partitions et les destinataires en attente.
-   La commande interroge les membres de données. Une vue incomplète peut masquer des transferts.
-3. Après rétablissement de la liaison directe, vérifiez `REACHABLE` dans les deux sens.
-   Une réponse peut arriver avant la fin des copies. Attendez que `migrations` affiche `(none)`
-   et que `info --json` confirme `"complete":true` et `"redundancy":"SAFE"` sur `hub`.
+1. Run `network` on each of the data members. If both reach `hub` but
+   `west → east` and `east → west` fail, check the announced addresses, the routes and the
+   TCP ports between the two networks. The common member allows the discovery without relaying the
+   requests or the copies of partitions.
+2. On `hub`, run `migrations` to identify the partitions and the recipients that are waiting.
+   The command queries the data members. An incomplete view can hide transfers.
+3. Once the direct link is restored, check `REACHABLE` in both directions.
+   A response can arrive before the end of the copies. Wait until `migrations` displays `(none)`
+   and `info --json` confirms `"complete":true` and `"redundancy":"SAFE"` on `hub`.
 
-## Jobs Dataset et suivi des étapes
+## Dataset jobs and stage tracking
 
-Les commandes `dataset run`, `jobs`, `status`, `watch` et `outcome` sont décrites avec
-[`legio`](../legio-cli/README.md#jobs-dataset-et-suivi-des-étapes).
+The commands `dataset run`, `jobs`, `status`, `watch` and `outcome` are described with
+[`legio`](../legio-cli/README.md#dataset-jobs-and-stage-tracking).
 
-### Repérer une étape lente
+### Find a slow stage
 
-Dans **Calculs**, onglet **Jobs**, ouvrez un job et cliquez sur une étape
-du graphe pour atteindre la ligne correspondante du plan expliqué. Les flèches suivent les
-redistributions. Une jointure peut donc recevoir les sorties de deux étapes. La colonne
-**Durée** met en évidence l’étape la plus longue et **Relances** signale les tâches relancées.
-Pour essayer sur un seul nœud, lancez `legio-console --ui --data`, tapez `put cities a Paris`,
-`put cities b Paris` puis `dataset run cities distinct` et ouvrez **Calculs**.
+In **Calculs** (Computations), on the **Jobs** tab, open a job and click a stage
+of the graph to reach the matching row of the explained plan. The arrows follow the
+redistributions. So a join can receive the outputs of two stages. The
+**Durée** (Duration) column highlights the longest stage and **Relances** (Retries) reports the tasks that were started again.
+To try it on a single node, run `legio-console --ui --data`, type `put cities a Paris`,
+`put cities b Paris` then `dataset run cities distinct` and open **Calculs**.
 
-Les commandes `dataset jobs`, `status` et `watch` affichent les mêmes mesures. Le JSON conserve
-les champs de progression et ajoute notamment les champs suivants pour chaque étape.
+The commands `dataset jobs`, `status` and `watch` display the same measurements. The JSON keeps
+the progress fields and adds in particular the following fields for each stage.
 
-| Champ | Interprétation |
+| Field | Interpretation |
 |---|---|
-| `parents`, `explanation` | Identifiants des étapes en amont et texte du plan exécuté selon la numérotation de `explain()`. Les descriptions de sources externes et les valeurs des filtres restent privées. Le texte est limité à 2 048 caractères. |
-| `durationMicros` | Temps écoulé pendant les tours de calcul de cette étape sur le coordinateur, en microsecondes. Les tâches parallèles se recouvrent. Les pauses entre tours sont exclues. |
-| `shuffleBytes` | Octets des blocs écrits pour redistribution par les tâches retenues, y compris les sorties recalculées. Les blocs lus localement comptent aussi. |
-| `receivedBytes` | Octets de ces blocs que les tâches retenues ont lus sur un autre membre. |
-| `slowest` | Jusqu’à trois tâches retenues, classées par durée sur le membre exécutant, lectures et écritures incluses. `P7 + 2 autres` désigne un groupe de trois partitions. Un fragment indique une partition scindée. Les indices JSON commencent à zéro. |
-| `retries` | Lancements supplémentaires par tâche, copies spéculatives incluses, même si la première tentative finit par gagner. |
+| `parents`, `explanation` | Identifiers of the upstream stages and text of the plan that ran, numbered as in `explain()`. The descriptions of external sources and the values of the filters stay private. The text is limited to 2,048 characters. |
+| `durationMicros` | Time elapsed during the computation rounds of this stage on the coordinator, in microseconds. Parallel tasks overlap. The pauses between rounds are excluded. |
+| `shuffleBytes` | Bytes of the blocks written for redistribution by the retained tasks, recomputed outputs included. The blocks read locally count too. |
+| `receivedBytes` | Bytes of these blocks that the retained tasks read from another member. |
+| `slowest` | Up to three retained tasks, ranked by duration on the executing member, reads and writes included. `P7 + 2 autres` (P7 + 2 others) denotes a group of three partitions. A fragment indicates a split partition. The JSON indexes start at zero. |
+| `retries` | Additional launches per task, speculative copies included, even if the first attempt wins in the end. |
 
-En Java, `datasets.jobDiagnostics(id)` renvoie un `Optional<DatasetDiagnostics>`.
-Un seul appel fournit la progression habituelle avec `job()` et les mesures de chaque étape
-avec `stages().get(stage.id())`. Pour parcourir tous les jobs, utilisez `datasets.jobDiagnostics()`.
-Pour suivre uniquement la progression, utilisez `datasets.job(id)` ou `datasets.jobs()`.
+In Java, `datasets.jobDiagnostics(id)` returns an `Optional<DatasetDiagnostics>`.
+A single call provides the usual progress with `job()` and the measurements of each stage
+with `stages().get(stage.id())`. To go through all the jobs, use `datasets.jobDiagnostics()`.
+To follow only the progress, use `datasets.job(id)` or `datasets.jobs()`.
 
-Les mesures sont enregistrées à chaque fin de tour et lors du renouvellement du bail. Après une
-reprise, le nouveau coordinateur repart du dernier état enregistré. Un tiret indique une mesure
-encore indisponible, par exemple pour une étape en attente ou un ancien job. Les champs de mesure
-correspondants sont alors absents du JSON.
+The measurements are saved at each end of a round and when the lease is renewed. After a
+takeover, the new coordinator starts again from the last saved state. A dash indicates a measurement
+that is not available yet, for example for a waiting stage or an old job. The matching measurement
+fields are then absent from the JSON.
 
-### Résultat publié
+### Published result
 
-Pour une action dont le client Java a activé la publication avec `Datasets.on(node).publishing(...)`,
-utilisez `dataset outcome <id>`. Cette commande affiche l’état de l’action complète après les
-éventuelles nouvelles tentatives et la validation de la sortie. Elle distingue `CANCELLED`,
-`FAILED`, `SUCCEEDED` et `EXPIRED`. `status` et `watch` suivent les étapes d’une tentative.
-Le membre de la console, ou celui du serveur en mode HTTP, doit être autorisé à lire
-la publication. La commande ne charge ni n’affiche la valeur du résultat. Après le délai
-de conservation et une minute de grâce, l’identifiant devient inconnu.
+For an action whose Java client enabled publication with `Datasets.on(node).publishing(...)`,
+use `dataset outcome <id>`. This command displays the state of the complete action after any
+new attempts and the commit of the output. It distinguishes `CANCELLED`,
+`FAILED`, `SUCCEEDED` and `EXPIRED`. `status` and `watch` follow the stages of one attempt.
+The member of the console, or that of the server in HTTP mode, must be authorized to read
+the publication. The command neither loads nor displays the value of the result. After the retention
+time and one minute of grace, the identifier becomes unknown.
 
-## Logs récents des membres
+## Recent logs of the members
 
-Définir `LEGIO_MAINTENANCE_SERVERS` sur la console avec les URL publiées des serveurs de confiance,
-séparées par des virgules (HTTPS ou HTTP sur la boucle locale). Fournir dans `LEGIO_TOKEN_FILE`
-le jeton opérateur configuré sur ces serveurs avec `LEGIO_HTTP_TOKEN_FILE`.
+Set `LEGIO_MAINTENANCE_SERVERS` on the console to the published URLs of the trusted servers,
+separated by commas (HTTPS, or HTTP on the loopback interface). Provide in `LEGIO_TOKEN_FILE`
+the operator token configured on these servers with `LEGIO_HTTP_TOKEN_FILE`.
 
 ```text
 log tail
@@ -624,44 +628,44 @@ log tail --history --level warn
 log tail --before 1798761600000 --member 442f0720 partition
 ```
 
-Entrée termine le suivi interactif. Avec `--once` ou en mode non interactif, la commande lit une seule fois.
-Le préfixe du membre doit être unique. Chaque seconde, chaque serveur filtre par domaine et niveau minimal
-puis renvoie au plus les 100 dernières lignes correspondantes depuis la lecture précédente
-(`GET /cluster/logs/recent`). Une rafale peut donc laisser des trous. Le signe `~` marque une ligne tronquée
-(8 Kio maximum). Le tri par heure dépend des horloges des membres.
-La console indique les dates des plus anciennes lignes ordinaires et WARN/ERROR disponibles,
-ainsi que les membres indisponibles, sans tampon ou sans accès autorisé. Le tampon disparaît
-au redémarrage. Cette commande fonctionne sans collecteur OTLP.
+Enter ends the interactive tracking. With `--once` or in non-interactive mode, the command reads only once.
+The member prefix must be unique. Every second, each server filters by domain and minimum level,
+then returns at most the last 100 matching lines since the previous read
+(`GET /cluster/logs/recent`). So a burst can leave gaps. The `~` sign marks a truncated line
+(8 KiB maximum). The sort by time depends on the clocks of the members.
+The console gives the dates of the oldest ordinary and WARN/ERROR lines available,
+as well as the members that are unavailable, without a buffer or without authorized access. The buffer disappears
+on restart. This command works without an OTLP collector.
 
 
-Dans **Journal → Logs** de `legio-console --ui`, choisir le niveau minimal, le préfixe du membre
-et le domaine. L’actualisation toutes les trois secondes est facultative et s’interrompt lorsque
-la page est masquée. La console utilise les mêmes serveurs de confiance et le même jeton que la CLI.
+In **Journal → Logs** of `legio-console --ui`, choose the minimum level, the member prefix
+and the domain. The refresh every three seconds is optional and stops while
+the page is hidden. The console uses the same trusted servers and the same token as the CLI.
 
-**Historique des alertes** (`--history`) lit une fois les 100 dernières lignes correspondantes
-par membre dans `legio-errors.log` et sa rotation, si `LEGIO_LOG_DIR` est configuré.
-Pour remonter plus loin, choisir une date locale dans **Avant** ou passer `--before` en millisecondes
-depuis l’époque Unix (borne exclusive, implique l’historique). Les lignes de même milliseconde
-que la borne sont donc toutes exclues. Une rotation pendant la lecture peut laisser des trous.
+**Historique des alertes** (Alert history) (`--history`) reads once the last 100 matching lines
+per member in `legio-errors.log` and its rotation, if `LEGIO_LOG_DIR` is configured.
+To go further back, choose a local date in **Avant** (Before) or pass `--before` in milliseconds
+since the Unix epoch (exclusive bound, implies the history). The lines of the same millisecond
+as the bound are therefore all excluded. A rotation during the read can leave gaps.
 
-### Vues facultatives dans Observatory
+### Optional views in Observatory
 
-La page accepte des [modules locaux de confiance](../docs/guides/observatory-views.fr.md) via `LEGIO_OBSERVATORY_VIEWS`. Aucun module supplémentaire n’est activé par défaut.
+The page accepts [trusted local modules](../docs/guides/observatory-views.md) through `LEGIO_OBSERVATORY_VIEWS`. No additional module is enabled by default.
 
-## Image Docker
+## Docker image
 
-Depuis la racine du dépôt, avec Java 25 et Docker, construisez les deux images Community.
+From the root of the repository, with Java 25 and Docker, build the two Community images.
 
 ```sh
 ./gradlew jibDockerBuild
 docker run --rm -it -p 127.0.0.1:18080:18080 legio-console:latest
 ```
 
-Ouvrez la page sur le port 18080 de localhost avec le lien indiqué dans les journaux.
-Pour construire sans Docker, remplacez `jibDockerBuild` par `jibBuildTar`.
-Chaque module produit son fichier `build/jib-image.tar`.
+Open the page on port 18080 of localhost with the link given in the logs.
+To build without Docker, replace `jibDockerBuild` with `jibBuildTar`.
+Each module produces its file `build/jib-image.tar`.
 
-Utilisez la même version de `ghcr.io/fg1nc/legio` et de
-`ghcr.io/fg1nc/legio-console`. Les deux images sont publiées pour Linux amd64 et
-arm64 et démarrent avec l’UID et le GID 1000. Pour la bêta publique, épinglez
-le tag `0.10.0` sur les deux images.
+Use the same version of `ghcr.io/fg1nc/legio` and of
+`ghcr.io/fg1nc/legio-console`. Both images are published for Linux amd64 and
+arm64 and start with UID and GID 1000. For the public beta, pin
+the `0.10.0` tag on both images.

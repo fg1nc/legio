@@ -1,4 +1,4 @@
-[Guides Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](list.md)
+[Guides Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](list.md)
 
 <!-- À garder synchronisé avec list.md. -->
 
@@ -35,7 +35,7 @@ try (LegioNode node = LegioNode.start(); Legio client = Nuntius.connect(uri, tok
 Lancez `./gradlew demo -Pdemo=list` pour voir deux membres modifier la même liste, et un parcours apprendre qu'il doit recommencer.
 
 Les types sont `io.fginc.legio.api.Legio` et `LegioList`. Les membres ont besoin du module
-[`legio-collections`](../../legio-collections/README.md), tous dans la même version. Le serveur l'embarque. Pour des
+[`legio-collections`](../../legio-collections/README.fr.md), tous dans la même version. Le serveur l'embarque. Pour des
 éléments autres que du texte, donnez un `Codec` :
 
 ```java
@@ -153,6 +153,6 @@ fois coûte au total le carré de sa taille, et ajouter à la fin coûte autant 
 ## Par HTTP
 
 Nuntius utilise la capacité `list/1`, que le serveur [annonce](maps.fr.md#capacités-dun-serveur). Un serveur
-qui ne l'a pas ne connaît pas les routes et ne change rien. Les [routes](../../legio-server/README.md#structures-distribuées)
+qui ne l'a pas ne connaît pas les routes et ne change rien. Les [routes](../../legio-server/README.fr.md#structures-distribuées)
 suivent les droits donnés au nom exact : `read=steps` pour `get`, `size` et `page`, `rw=steps` pour les
 changements. Le client Python propose les mêmes opérations avec `list("steps")`.

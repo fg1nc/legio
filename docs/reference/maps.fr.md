@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](maps.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](maps.md)
 
 <!-- À garder synchronisé avec maps.md. -->
 
@@ -9,7 +9,7 @@ Les réglages et les garanties des maps : cohérence, lots, expiration, persista
 ## Le même code sur un membre et sur un client
 
 `Legio.map(...)` donne une `io.fginc.legio.api.LegioMap`, le contrat commun. Le code écrit avec elle
-tourne sans changement sur un membre de données, un membre lite et [Nuntius](../../legio-nuntius/README.md), le client HTTP.
+tourne sans changement sur un membre de données, un membre lite et [Nuntius](../../legio-nuntius/README.fr.md), le client HTTP.
 
 ```java
 static boolean reserve(Legio legio, int seat, String who) {
@@ -67,7 +67,7 @@ Trois types portent le nom de « map ». Choisissez selon les besoins du code :
 | Argument invalide | `IllegalArgumentException` ou `NullPointerException`, avant tout envoi |
 | Réponse perdue à une écriture | `UnknownOutcomeException` : relire avant de réessayer |
 | Refus ou cluster injoignable | `LegioException` ; avec Nuntius, sa cause peut être une `HttpStatusException` |
-| Taille en HTTP | le serveur limite aussi [les clés et les corps](../../legio-server/README.md) ; un membre non |
+| Taille en HTTP | le serveur limite aussi [les clés et les corps](../../legio-server/README.fr.md) ; un membre non |
 
 ### Capacités d'un serveur
 
@@ -164,7 +164,7 @@ pendant ce temps dans l'ancienne : arrêtez-les d'abord.
 
 ## Cohérence par opération
 
-Avec [l’API commune](../../legio-api/README.md#maps-typées), indiquez le niveau de cohérence
+Avec [l’API commune](../../legio-api/README.fr.md#maps-typées), indiquez le niveau de cohérence
 à l’ouverture de la map avec `legio.map("commandes", Consistency.QUORUM)`.
 Sur un membre, vous pouvez aussi le choisir pour chaque opération avec `withConsistency`.
 L’exemple utilise `io.fginc.legio.LegioMap` et `io.fginc.legio.api.Consistency`.
@@ -419,7 +419,7 @@ entrée avec durée de vie : environ 32 octets sur le tas, et rien de plus hors 
 
 ### Durée de vie dans une map répliquée
 
-Une [map répliquée](../../REFERENCE.fr.md#structures-distribuées) accepte aussi une durée de vie par entrée. Elle n'a
+Une [map répliquée](../REFERENCE.fr.md#structures-distribuées) accepte aussi une durée de vie par entrée. Elle n'a
 pas de `MapConfig` : sans durée, une entrée n'expire jamais.
 
 ```java
@@ -480,7 +480,7 @@ labels.removeChecked("k", String.class);
 - `ReplicatedMap` a `putChecked`, avec ou sans TTL, et `removeChecked`, vérifiés sur la copie locale.
 
 Les routes texte du serveur (`/maps`, `/map-ops`, `/replicated`) et les consoles s'en servent avec
-`String.class` (voir [`legio-server`](../../legio-server/README.md)).
+`String.class` (voir [`legio-server`](../../legio-server/README.fr.md)).
 
 ## Map devant une base de données
 
@@ -638,7 +638,7 @@ d'une map persistante. `memberMap` les offre aussi, avec `putTransientChecked`.
 
 ## Maps persistantes
 
-Pour un membre embarqué, ajoutez [`io.fginc.legio:legio-persistence`](../../legio-persistence/README.md)
+Pour un membre embarqué, ajoutez [`io.fginc.legio:legio-persistence`](../../legio-persistence/README.fr.md)
 sur chaque membre de données. Le serveur et la console l’incluent déjà.
 
 Sur un système de fichiers POSIX, Legio crée les nouveaux répertoires de stockage avec les droits
@@ -739,7 +739,7 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   pu confirmer seul des écritures. Sans lui, les autres servent des valeurs plus anciennes et ne savent pas que
   des écritures manquent : aucune partition n'est perdue, puisque chacune a une copie. S'il revient alors qu'ils
   servent depuis moins de `tombstoneTtl`, ses écritures sont fusionnées. Au-delà, ses copies sont [mises de côté](#copies-mises-de-côté).
-- **Sauvegarde et restauration.** En mode embarqué, ajoutez [`legio-backup`](../../legio-backup/README.md)
+- **Sauvegarde et restauration.** En mode embarqué, ajoutez [`legio-backup`](../../legio-backup/README.fr.md)
   au membre qui lance l’opération. Le serveur et la console l’incluent déjà.
   `legio.backupMaps(dir)` écrit une copie cohérente de toutes les
   maps persistantes du cluster dans un dossier neuf ou vide du membre qui l'appelle : le cluster
@@ -769,7 +769,7 @@ démarrage, le nœud relit instantanés et journaux avant de rejoindre le cluste
   volontairement ces maps en mémoire seule, utilisez en Java
   `legio.restoreMaps(dir, RestoreMode.ALLOW_VOLATILE_MAPS)`. Ces maps seront perdues après un
   redémarrage complet et exclues de la prochaine sauvegarde.
-  Pour inclure les définitions SQL dans [l’archive](../../legio-backup/README.md#catalogue-sql),
+  Pour inclure les définitions SQL dans [l’archive](../../legio-backup/README.fr.md#catalogue-sql),
   activez `--jdbc-persistent-catalog` et la persistance de chaque table gérée avec `--persistent-maps` sur les deux clusters.
   Le fournisseur SQL vérifie les définitions avant la fusion et publie le catalogue après confirmation des données.
   Les accès et les identifiants JDBC restent propres à la cible.
@@ -840,7 +840,7 @@ client, et de 36 000 à 57 000 à 126 000 à 345 000 pour 16, autant ou plus que
 
 ## Stockage hors tas
 
-Le module [`legio-offheap`](../../legio-offheap/README.md) (API Foreign Function & Memory)
+Le module [`legio-offheap`](../../legio-offheap/README.fr.md) (API Foreign Function & Memory)
 garde les entrées des maps choisies en mémoire native : le ramasse-miettes ne les voit plus, et un
 membre tient des gigaoctets d’entrées avec un petit tas. Ajoutez le module (`io.fginc.legio:legio-offheap`,
 déjà dans `legio-server` et son image), puis nommez les maps, map par map :
@@ -865,7 +865,7 @@ comme d’habitude ; ce qui n’a besoin que des clés (`size()`, `localKeySet()
 primaires et de secours). **Par défaut il n’y a pas de limite** : cette mémoire n’est pas dans le tas,
 `-Xmx` ne la borne pas, et seule la mémoire de la machine ou du conteneur l’arrête (le processus est
 alors tué). Réglez-la, et laissez-lui la place à côté du tas (dans Kubernetes, voir
-`offHeap.maxBytes` du [chart](../../charts/legio/README.md#maps-hors-tas)). Passé 7/8 de la limite, chaque
+`offHeap.maxBytes` du [chart](../../charts/legio/README.fr.md#maps-hors-tas)). Passé 7/8 de la limite, chaque
 écriture dans une map qui a un `maxSize` évince deux entrées de sa partition ; à la limite, elle
 évince dans sa partition jusqu’à trouver la place. Une map sans `maxSize` refuse alors l’écriture
 (`LegioException` : « Off-heap store full … give *map* a maxSize … or raise LEGIO_OFFHEAP_MAX_BYTES ») ;
@@ -1034,7 +1034,7 @@ executor.submitToKeyOwner("customers", "C-7", ctx -> /* lit les commandes de C-7
 
 ## Requêtes
 
-Pour un premier cluster embarqué, ajoutez [`legio-query`](../../legio-query/README.md)
+Pour un premier cluster embarqué, ajoutez [`legio-query`](../../legio-query/README.fr.md)
 à l’appelant et à chaque membre de données. Le serveur et la console l’incluent.
 Le cœur seul suffit pour les opérations sur clé et les parcours simples.
 
@@ -1233,7 +1233,7 @@ paris.close();
 
 ### Écouter une map répliquée
 
-Une [map répliquée](../../REFERENCE.fr.md#structures-distribuées) a les trois mêmes formes, sur un membre et dans le contrat
+Une [map répliquée](../REFERENCE.fr.md#structures-distribuées) a les trois mêmes formes, sur un membre et dans le contrat
 commun. Le prédicat est une fonction Java sur un membre, un `MapPredicate` dans le contrat commun.
 
 ```java
@@ -1289,7 +1289,7 @@ try (QueryCache<String, String> late = QueryCache.open("late", orders, new MapPr
 }
 ```
 
-Ajoutez [`io.fginc.legio:legio-query-cache`](../../legio-query-cache/README.md) à l'application qui ouvre la
+Ajoutez [`io.fginc.legio:legio-query-cache`](../../legio-query-cache/README.fr.md) à l'application qui ouvre la
 vue. Les membres n'ont besoin de rien de plus. Sur un membre, `memberMap` donne aussi une vue d'objets Java, avec une condition
 écrite en Java :
 
@@ -1338,7 +1338,7 @@ La vue repose sur `LegioMap.follow(prédicat, suiveur)`, qui donne l'état puis 
 
 ## Near cache
 
-Un membre embarqué qui configure un cache local doit ajouter [`io.fginc.legio:legio-nearcache`](../../legio-nearcache/README.md).
+Un membre embarqué qui configure un cache local doit ajouter [`io.fginc.legio:legio-nearcache`](../../legio-nearcache/README.fr.md).
 Le starter Spring Boot le fournit déjà.
 
 Une application qui lit une map bien plus qu'elle ne l'écrit (un membre « lite », un référentiel de

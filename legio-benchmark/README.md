@@ -1,102 +1,106 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-benchmark
 
-Ce module fait passer les mêmes opérations à Legio et à un autre produit, fonction par fonction,
-avec JMH : Hazelcast Community Edition pour un cluster, Caffeine pour un cache dans une seule JVM.
-Pour mesurer Legio seul, voir [`legio-bench`](../legio-bench/README.md).
+[Français](README.fr.md)
 
-## Lancer
+This module runs the same operations on Legio and on another product, feature by feature,
+with JMH: Hazelcast Community Edition for a cluster, Caffeine for a cache in a single JVM.
+To measure Legio alone, see [`legio-bench`](../legio-bench/README.md).
 
-Depuis la racine du dépôt, avec un JDK 25 :
+## Run
+
+From the repository root, with a JDK 25:
 
 ```sh
-./gradlew :legio-benchmark:benchmarkLocal        # cache Spring d’une seule JVM, face à Caffeine : 10 minutes
-./gradlew :legio-benchmark:benchmarkCollection   # files, journaux, ensembles, compteurs, maps répliquées : 1 heure
-./gradlew :legio-benchmark:benchmarkMap          # les maps : 2 heures et demie
-./gradlew :legio-benchmark:benchmark             # tout, l’un après l’autre
+./gradlew :legio-benchmark:benchmarkLocal        # Spring cache of a single JVM, against Caffeine: 10 minutes
+./gradlew :legio-benchmark:benchmarkCollection   # queues, logs, sets, counters, replicated maps: 1 hour
+./gradlew :legio-benchmark:benchmarkMap          # the maps: 2 and a half hours
+./gradlew :legio-benchmark:benchmark             # everything, one after the other
 ```
 
-Chaque tour attend que la machine soit calme, dix minutes au plus. Pour lancer le soir et laisser
-le banc attendre son moment, donnez-lui plus de temps :
+Each round waits until the machine is quiet, ten minutes at most. To start it in the evening and let
+the bench wait for its moment, give it more time:
 
 ```sh
 ./gradlew :legio-benchmark:benchmark -Pbenchmark.wait=480
 ```
 
-| Option | Effet | Défaut |
+| Option | Effect | Default |
 |---|---|---|
-| `-Pbenchmark.rounds` | Tours complets | 5 |
-| `-Pbenchmark.wait` | Attente du calme avant chaque tour, en minutes | 10 |
-| `-Pbenchmark.quiet` | Processeurs que les autres programmes peuvent prendre | 1.5 |
-| `-Pbenchmark.results` | Dossier de l’historique | `legio-benchmark/results` |
-| `-Pbenchmark.quick` | Vérifie en vingt minutes que tout marche ; ses chiffres ne valent rien et vont dans `build/quick` | |
-| `--args="MapOperations.get -p bytes=100"` | Arguments de JMH, pour une famille : une seule mesure, un seul paramètre | tout |
+| `-Pbenchmark.rounds` | Full rounds | 5 |
+| `-Pbenchmark.wait` | Wait for a quiet machine before each round, in minutes | 10 |
+| `-Pbenchmark.quiet` | Processors that the other programs may use | 1.5 |
+| `-Pbenchmark.results` | Folder of the history | `legio-benchmark/results` |
+| `-Pbenchmark.quick` | Checks in twenty minutes that everything works; its figures are worth nothing and go to `build/quick` | |
+| `--args="MapOperations.get -p bytes=100"` | JMH arguments, for one family: a single measurement, a single parameter | everything |
 
-## Lire les résultats
+## Read the results
 
-Chaque lancement crée un dossier daté dans `legio-benchmark/results`, que Git ignore :
+Each run creates a dated folder in `legio-benchmark/results`, which Git ignores:
 
-- `summary.md` compare les deux produits, puis Legio à sa mesure précédente sur cette machine.
-  La colonne « Better » nomme un produit seulement si tous ses tours battent tous ceux de l’autre ;
-- `scores.csv` garde les chiffres pour les lancements suivants, `round-*.json` le détail de JMH,
-  `logs` les journaux des membres.
+- `summary.md` compares the two products, then Legio with its previous measurement on this machine.
+  The "Better" column names a product only if all its rounds beat all those of the other;
+- `scores.csv` keeps the figures for the next runs, `round-*.json` the JMH details,
+  `logs` the logs of the members.
 
-Ne comparez deux lancements que sur la même machine. L’en-tête donne les processeurs pris par les
-autres programmes : au-delà de deux, refaites la mesure.
+Compare two runs only on the same machine. The header gives the processors used by the
+other programs: above two, measure again.
 
-## Ce qui est comparé
+## What is compared
 
-| Fonction | Legio | Hazelcast | Remarque |
+| Feature | Legio | Hazelcast | Note |
 |---|---|---|---|
-| Map | `memberMap` | `IMap` | Mêmes garanties |
-| File | `memberQueue` | `IQueue` | Mêmes garanties |
-| Journal borné | `memberTopic` | `Ringbuffer` | Mêmes garanties |
-| Map répliquée | `memberReplicatedMap` | `ReplicatedMap` | Copie sur chaque membre, convergence différée |
-| Compteur | `counter` | `PNCounter` | Convergence différée des deux côtés |
-| Ensemble | `memberSet` | `ISet` | **Garanties différentes** : copie sur chaque membre et convergence différée pour Legio, un propriétaire et une copie de secours pour Hazelcast |
-| Liste | — | `IList` | Legio n’a pas de liste distribuée |
-| Calcul | — | — | À venir |
+| Map | `memberMap` | `IMap` | Same guarantees |
+| Queue | `memberQueue` | `IQueue` | Same guarantees |
+| Bounded log | `memberTopic` | `Ringbuffer` | Same guarantees |
+| Replicated map | `memberReplicatedMap` | `ReplicatedMap` | A copy on each member, eventual convergence |
+| Counter | `counter` | `PNCounter` | Eventual convergence on both sides |
+| Set | `memberSet` | `ISet` | **Different guarantees**: a copy on each member and eventual convergence for Legio, one owner and one backup copy for Hazelcast |
+| List | — | `IList` | Legio has no distributed list |
+| Compute | — | — | To come |
 
-Dans une seule JVM, `benchmarkLocal` passe par l’interface `Cache` de Spring, celle de `@Cacheable`,
-avec `LegioCacheManager` d’un côté et `CaffeineCacheManager` de l’autre. **Les deux ne rendent pas la
-même chose** : Legio garde la valeur sérialisée et rend un nouvel objet à chaque lecture, Caffeine
-rend l’objet reçu.
+In a single JVM, `benchmarkLocal` goes through the Spring `Cache` interface, the one behind `@Cacheable`,
+with `LegioCacheManager` on one side and `CaffeineCacheManager` on the other. **The two do not return the
+same thing**: Legio keeps the serialized value and returns a new object at each read, Caffeine
+returns the object it received.
 
-| Mesure | Contenu |
+| Measurement | Content |
 |---|---|
-| `MapOperations.get`, `set`, `put`, `increment` | Un appelant à la fois : temps de réponse |
-| `MapOperations.mixed`, `concurrentIncrement` | 64 appelants : débit, et temps de réponse sous cette charge |
-| `MapLifecycle.million` | Un million d’entrées de 100 octets : mémoire par entrée, copie comprise |
-| `MapLifecycle.expiry` | 200 000 entrées qui vivent dix secondes : écriture, puis délai jusqu’à la libération de la mémoire, trois minutes au plus. Aucun des deux ne rend une entrée expirée |
-| `MapLifecycle.eviction` | 400 000 écritures dans une map limitée à 60 000 entrées |
-| `MapLifecycle.failure` | Un membre perdu sous charge, tué (`KILLED`) ou figé avec ses connexions ouvertes (`FROZEN`) : arrêt, reprise, écritures confirmées puis perdues |
-| `LocalCache.get`, `put`, `getOrLoad`, `concurrentMixed` | Un objet courant (record de cinq champs) parmi 100 000 |
-| `LocalCache.content` | Part de lectures servies par un cache dix fois plus petit que les données, et mémoire par entrée |
-| `CollectionOperations` | Files (vide, ou 1 000 éléments en attente) et journaux : un appelant, puis 64. `queueAddAll` et `queueDrainTo` : des lots de 10, 100 et 1 000 éléments |
-| `CollectionCopies` | Maps répliquées, ensembles et compteurs : un appelant |
+| `MapOperations.get`, `set`, `put`, `increment` | One caller at a time: response time |
+| `MapOperations.mixed`, `concurrentIncrement` | 64 callers: throughput, and response time under this load |
+| `MapLifecycle.million` | One million entries of 100 bytes: memory per entry, copy included |
+| `MapLifecycle.expiry` | 200,000 entries that live for ten seconds: write, then delay until the memory is released, three minutes at most. Neither of the two returns an expired entry |
+| `MapLifecycle.eviction` | 400,000 writes to a map limited to 60,000 entries |
+| `MapLifecycle.failure` | A member lost under load, killed (`KILLED`) or frozen with its connections open (`FROZEN`): stop, recovery, writes confirmed then lost |
+| `LocalCache.get`, `put`, `getOrLoad`, `concurrentMixed` | An everyday object (record with five fields) among 100,000 |
+| `LocalCache.content` | Share of reads served by a cache ten times smaller than the data, and memory per entry |
+| `CollectionOperations` | Queues (empty, or with 1,000 items waiting) and logs: one caller, then 64. `queueAddAll` and `queueDrainTo`: batches of 10, 100 and 1,000 items |
+| `CollectionCopies` | Replicated maps, sets and counters: one caller |
 
-## Règles communes
+## Common rules
 
-- Pour un cluster, trois membres de données et un processus de charge, chacun dans sa JVM, sur la boucle locale ;
-  2 Gio de tas, G1, trois processeurs visibles par membre et quatre pour la charge. Le processus
-  de charge ne garde aucune donnée, sauf pour `CollectionCopies` : Hazelcast refuse une map
-  répliquée à un membre sans données.
-- L’API native de chaque produit, une copie de secours synchrone, lecture sur le membre
-  propriétaire, pas de cache local. Réglages par défaut pour le reste, détection de panne comprise.
-- Pour Hazelcast, les options de JVM de sa documentation et les deux réglages que son guide de
-  performance conseille pour les tableaux d’octets. Son rapport d’usage est coupé.
-- Un cluster neuf par mesure. Le premier produit change à chaque tour.
+- For a cluster, three data members and one load process, each in its own JVM, on the loopback;
+  2 GiB of heap, G1, three visible processors per member and four for the load. The load
+  process keeps no data, except for `CollectionCopies`: Hazelcast refuses a replicated
+  map to a member without data.
+- The native API of each product, one synchronous backup copy, reads on the owner
+  member, no local cache. Default settings for the rest, failure detection included.
+- For Hazelcast, the JVM options of its documentation and the two settings that its performance
+  guide recommends for byte arrays. Its usage report is turned off.
+- A new cluster for each measurement. The first product changes at each round.
 
-`-p backups=0` retire la copie de secours des maps : comparé à la mesure normale, il donne le prix de
-cette copie.
+`-p backups=0` removes the backup copy of the maps: compared with the normal measurement, it gives the price of
+this copy.
 
-## Limites
+## Limits
 
-Une seule machine porte tous les processus : le banc compare les produits, il ne dit pas ce qu’ils
-donnent sur un vrai réseau. Chaque appelant attend sa réponse avant l’appel suivant : une pause
-retarde donc peu d’opérations, et les plus longues attentes sont sous-estimées.
+A single machine runs all the processes: the bench compares the products, it does not tell what they
+give on a real network. Each caller waits for its reply before the next call: a pause
+therefore delays few operations, and the longest waits are underestimated.
 
-## Ajouter une fonction
+## Add a feature
 
-Ajoutez l’opération à `Grid` et à ses deux implémentations, puis une classe JMH dont le nom commence
-par celui de la famille (`Map…`, `Collection…`, `Local…`). `check` compile le banc sans le lancer : un
-changement d’API qui le casse se voit au build.
+Add the operation to `Grid` and to its two implementations, then a JMH class whose name starts
+with that of the family (`Map…`, `Collection…`, `Local…`). `check` compiles the bench without running it: an
+API change that breaks it shows up at build time.

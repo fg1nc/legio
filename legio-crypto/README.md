@@ -1,30 +1,34 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-crypto
 
-Moteur du [chiffrement de bout en bout](../docs/reference/security.fr.md#chiffrement) des maps et des fichiers.
-Ajoutez le JAR de la même version que `io.fginc.legio:legio` dans chaque JVM configurée avec
-un `KeyProvider`, y compris quand celui-ci est créé par `LEGIO_KEY_CURRENT`.
+[Français](README.fr.md)
+
+Engine of the [end-to-end encryption](../docs/reference/security.md#encryption) of maps and files.
+Add the JAR of the same version as `io.fginc.legio:legio` to each JVM configured with
+a `KeyProvider`, including when `LEGIO_KEY_CURRENT` creates it.
 
 ```kotlin
 runtimeOnly("io.fginc.legio:legio-crypto:$version")
 ```
 
-Le serveur, la console et les exemples incluent les fournisseurs `ValueCipherProvider` et
-`KeyProvider.Sources`. Ce dernier charge les clés depuis l’environnement, un magasin
-PKCS12 ou le constructeur `KeyProvider.builder()`. En embarqué, chargez le module
-dès la création de la configuration. Les magasins TLS du transport restent indépendants.
-Les nœuds qui répliquent les octets scellés n’ont besoin ni de ce JAR ni des clés.
-Lorsque les clés sont configurées, un fournisseur manquant ou ambigu bloque le démarrage.
-Le format stocké reste compatible avec les entrées existantes. Le TLS des liaisons
-entre membres fonctionne indépendamment du chiffrement applicatif.
+The server, the console and the examples include the `ValueCipherProvider` and
+`KeyProvider.Sources` providers. The latter loads the keys from the environment, a PKCS12
+keystore or the `KeyProvider.builder()` builder. In embedded mode, load the module
+as soon as you create the configuration. The TLS keystores of the transport stay independent.
+The nodes that replicate the sealed bytes need neither this JAR nor the keys.
+When keys are configured, a missing or ambiguous provider blocks the startup.
+The stored format stays compatible with the existing entries. TLS on the links
+between members works independently of the application-level encryption.
 
-Le fournisseur prépare les clés stockées, scelle chaque entrée et restitue les
-clés et valeurs des événements. Le membre conserve les lectures du primaire et
-les remplacements conditionnels sur les octets scellés. Un cache local reçoit
-les mêmes octets que le stockage, y compris le HMAC des clés si `encryptKeys`
-est activé.
+The provider prepares the stored keys, seals each entry and restores the
+keys and values of the events. The member keeps the reads from the primary and
+the conditional replacements on the sealed bytes. A local cache receives
+the same bytes as the storage, including the HMAC of the keys if `encryptKeys`
+is on.
 
-Les fournisseurs personnalisés doivent implémenter `Codec.entries` pour ouvrir
-et sceller les entrées dans le format de la map.
+Custom providers must implement `Codec.entries` to open
+and seal the entries in the format of the map.
 
 ```sh
 ./gradlew :legio-crypto:test :legio-core:test --tests '*Cipher*Test' --tests '*Encrypt*Test' :legio-core:simTest --tests '*Encrypt*Test'

@@ -11,7 +11,7 @@
 several servers, keeps backup copies on other members and runs your computations next to the data.
 The core runs on a JDK 25 with no external dependency.
 
-**[Read the documentation →](https://docs.getlegio.dev/)** · [Français](README.fr.md) · [Examples](docs/examples/demos.md) · [Roadmap](ROADMAP.md)
+**[Read the documentation →](https://docs.getlegio.dev/)** · [Français](README.fr.md) · [Examples](docs/examples/demos.md) · [Roadmap](docs/ROADMAP.md)
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
@@ -56,7 +56,7 @@ The value is still `world`: the other server held a copy. When you are done, run
 <summary>Without Docker</summary>
 
 Download and unpack [legio-server and legio-console 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0).
-Java is included. Put the [launchers for your system](REFERENCE.md#packages-with-java-included)
+Java is included. Put the [launchers for your system](docs/REFERENCE.md#packages-with-java-included)
 in your `PATH` or call them by their full path.
 
 Run each command in its own terminal. Wait until the first server is ready before you start the other two.
@@ -153,7 +153,7 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 
 <a id="dépendance-gradle-et-publication"></a>
 
-[Other Maven repositories and publishing](REFERENCE.md#gradle-dependency-and-publishing)
+[Other Maven repositories and publishing](docs/REFERENCE.md#gradle-dependency-and-publishing)
 
 ## What you get
 
@@ -175,12 +175,12 @@ Run `mvn compile exec:java -Dexec.mainClass=Demo`.
 | pick the modules my application needs | [Modules](docs/guides/modules.md) |
 | distribute a computation | [Compute and streaming](docs/guides/compute.md) |
 | deploy on Kubernetes | [Kubernetes](docs/guides/kubernetes.md) and the [Helm chart](charts/legio/README.md) |
-| look up an option or a command | [Reference](REFERENCE.md) |
-| understand the design | [Architecture](ARCHITECTURE.md) |
-| see what changed and what comes next | [Changelog](CHANGELOG.md) and [Roadmap](ROADMAP.md) |
+| look up an option or a command | [Reference](docs/REFERENCE.md) |
+| understand the design | [Architecture](docs/ARCHITECTURE.md) |
+| see what changed and what comes next | [Changelog](docs/CHANGELOG.md) and [Roadmap](docs/ROADMAP.md) |
 | know what is free and what is paid | [Legio Community](docs/COMMUNITY.md) |
-| build from source and contribute | [Contributing](CONTRIBUTING.md) |
-| report a security problem | [Security policy](SECURITY.md) |
+| build from source and contribute | [Contributing](docs/CONTRIBUTING.md) |
+| report a security problem | [Security policy](docs/SECURITY.md) |
 
 Legio is released under the [Apache 2.0 licence](LICENSE). Most of it is written with AI agents:
-[how, and what you can check](CONTRIBUTING.md#how-legio-is-written).
+[how, and what you can check](docs/CONTRIBUTING.md#how-legio-is-written).

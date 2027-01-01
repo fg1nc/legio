@@ -1,74 +1,78 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-stress
 
-Le banc d'essai en charge des versions candidates : un vrai cluster de machines virtuelles, une charge
-HTTP croissante, des pannes, puis un rapport comparé à celui de la version précédente. Ni bibliothèque
-ni artefact publié.
+[Français](README.fr.md)
 
-- **Machines** : 3 VM Debian montées par Vagrant ([`vagrant/`](vagrant/Vagrantfile)), 4 `legio-server`
-  par VM, lancés par systemd depuis l'image Docker de la version testée. Le secret de cluster et le
-  jeton HTTP sont tirés à chaque essai. `LEGIO_HOST` désigne la VM : les copies d'une partition sont
-  sur des VM différentes.
-- **Client** : la machine hôte, hors du cluster. Elle envoie la charge et provoque les pannes.
-- **Fournisseurs** : Hyper-V (Windows, par défaut), VirtualBox, Parallels.
+The load test bench for release candidates: a real cluster of virtual machines, an increasing HTTP
+load, failures, then a report compared with that of the previous version. Neither a library
+nor a published artifact.
 
-## Sur un Mac ou sous Linux
+- **Machines**: 3 Debian VMs created by Vagrant ([`vagrant/`](vagrant/Vagrantfile)), 4 `legio-server`
+  per VM, started by systemd from the Docker image of the tested version. The cluster secret and the
+  HTTP token are drawn at each trial. `LEGIO_HOST` names the VM: the copies of a partition are
+  on different VMs.
+- **Client**: the host machine, outside the cluster. It sends the load and causes the failures.
+- **Providers**: Hyper-V (Windows, by default), VirtualBox, Parallels.
 
-Il faut Java 25, Vagrant, et VirtualBox 7.1 ou plus (Apple silicon compris), ou Parallels Desktop avec
-`vagrant plugin install vagrant-parallels`. Au moins 16 Gio de mémoire.
+## On a Mac or on Linux
+
+You need Java 25, Vagrant, and VirtualBox 7.1 or later (Apple silicon included), or Parallels Desktop with
+`vagrant plugin install vagrant-parallels`. At least 16 GiB of memory.
 
 ```bash
 brew install --cask vagrant virtualbox
-scripts/stress/local.sh                                  # 30 minutes, toutes les pannes
-scripts/stress/local.sh --duration 10m --faults none     # plus court, sans panne
+scripts/stress/local.sh                                  # 30 minutes, all the failures
+scripts/stress/local.sh --duration 10m --faults none     # shorter, without failures
 ```
 
-Le script construit l'image pour le processeur de la machine, choisit la taille des VM selon la mémoire
-totale, lance l'essai et détruit les VM. Le rapport est dans `build/stress/<date>/report.md`.
+The script builds the image for the processor of the machine, chooses the size of the VMs from the total
+memory, runs the trial and destroys the VMs. The report is in `build/stress/<date>/report.md`.
 
-| Mémoire totale | Par VM | Serveurs par VM |
+| Total memory | Per VM | Servers per VM |
 |---|---|---:|
-| 48 Gio ou plus | 4 vCPU, 6 Gio | 4 |
-| 24 Gio ou plus | 2 vCPU, 4 Gio | 3 |
-| 16 Gio ou plus | 2 vCPU, 3 Gio | 2 |
+| 48 GiB or more | 4 vCPU, 6 GiB | 4 |
+| 24 GiB or more | 2 vCPU, 4 GiB | 3 |
+| 16 GiB or more | 2 vCPU, 3 GiB | 2 |
 
-| Variable | Effet |
+| Variable | Effect |
 |---|---|
-| `VAGRANT_DEFAULT_PROVIDER` | `virtualbox` ou `parallels`, sinon le premier trouvé |
-| `LEGIO_STRESS_MEMORY_MB`, `LEGIO_STRESS_CPUS`, `LEGIO_STRESS_SERVERS` | Taille des VM et nombre de serveurs |
-| `LEGIO_STRESS_KEEP=1` | Garde les VM après l'essai |
+| `VAGRANT_DEFAULT_PROVIDER` | `virtualbox` or `parallels`, otherwise the first one found |
+| `LEGIO_STRESS_MEMORY_MB`, `LEGIO_STRESS_CPUS`, `LEGIO_STRESS_SERVERS` | Size of the VMs and number of servers |
+| `LEGIO_STRESS_KEEP=1` | Keeps the VMs after the trial |
 
-Ne comparez que des essais de la même machine et de la même taille : un portable ne donne pas les
-débits d’une machine réservée aux essais.
+Compare only trials from the same machine and of the same size: a laptop does not give the
+throughput of a machine reserved for trials.
 
-## Avec Docker, plus léger
+## With Docker, lighter
 
-La même charge, les mêmes pannes réseau et le même rapport, dans des conteneurs. Il faut Java 25 et
-Docker, avec environ 5 Gio de mémoire au lieu de 9 à 18 pour les VM.
+The same load, the same network failures and the same report, in containers. You need Java 25 and
+Docker, with about 5 GiB of memory instead of 9 to 18 for the VMs.
 
 ```bash
-scripts/stress/docker.sh                                      # 10 minutes, trois pannes
-scripts/stress/docker.sh --faults partition --duration 5m     # la coupure réseau seule
+scripts/stress/docker.sh                                      # 10 minutes, three failures
+scripts/stress/docker.sh --faults partition --duration 5m     # the network partition alone
 ```
 
-Par défaut : trois « machines » de deux serveurs, 768 Mio par conteneur (`--container-memory-mb`).
-Différences avec les VM :
+By default: three "machines" of two servers, 768 MiB per container (`--container-memory-mb`).
+Differences with the VMs:
 
-- réseau : de vraies connexions TCP, une interface et une adresse par conteneur, mais un seul noyau pour
-  tous, sans carte réseau virtuelle. Ni ce mode ni les VM d'un même PC ne testent un réseau physique ;
-- `partition` : mêmes règles iptables, dans chaque conteneur ;
-- `vm-crash` : les conteneurs d'une machine sont tués ensemble, mais le noyau et son cache disque
-  survivent : ce n'est pas une coupure de courant ;
-- `clock-skew` : sur demande (`--faults clock-skew`), avec `libfaketime`, qui ralentit la lecture de l'heure :
-  ne comparez pas les débits de cet essai aux autres ;
-- `disk-full` : ignorée, les conteneurs partagent le disque de l'hôte.
+- network: real TCP connections, one interface and one address per container, but a single kernel for
+  all, without a virtual network card. Neither this mode nor the VMs of a single PC test a physical network;
+- `partition`: same iptables rules, in each container;
+- `vm-crash`: the containers of a machine are killed together, but the kernel and its disk cache
+  survive: this is not a power cut;
+- `clock-skew`: on request (`--faults clock-skew`), with `libfaketime`, which slows down the reading of the time:
+  do not compare the throughput of this trial with the others;
+- `disk-full`: ignored, the containers share the disk of the host.
 
-Seul l'essai sur VM autorise une publication. [`stress-docker.yml`](../.github/workflows/stress-docker.yml)
-lance un essai court sur les PR qui modifient le banc.
+Only the trial on VMs authorizes a release. [`stress-docker.yml`](../.github/workflows/stress-docker.yml)
+runs a short trial on the PRs that change the bench.
 
-## Sans machine virtuelle ni Docker
+## Without a virtual machine or Docker
 
-Pour mettre au point le banc : des processus locaux, avec `vm-crash` et `rolling-restart` seulement. Sous
-Windows, un redémarrage est un arrêt brutal, et le CPU et la mémoire ne sont pas mesurés.
+To develop the bench itself: local processes, with `vm-crash` and `rolling-restart` only. On
+Windows, a restart is an abrupt stop, and the CPU and the memory are not measured.
 
 ```bash
 ./gradlew :legio-server:installDist :legio-stress:installDist
@@ -77,59 +81,59 @@ legio-stress/build/install/legio-stress/bin/legio-stress run --version dev --pro
   --steps 2,4 --step-length 15s --fault-length 10s --faults vm-crash,rolling-restart
 ```
 
-## Déroulé
+## Course of a trial
 
-1. Paliers de clients simultanés, sans panne : le débit le plus haut donne la saturation.
-2. Plateau à ce niveau. Les pannes se suivent : ordre, instants et victimes viennent de la graine.
-3. Arrêt de la charge, retour de tous les membres et de l'état `SAFE`, puis relecture de chaque écriture
-   confirmée avec le vérificateur de [`legio-chaos`](../legio-chaos/README.md). Au plus 32
-   relectures à la fois.
+1. Steps of concurrent clients, without failures: the highest throughput gives the saturation.
+2. Plateau at this level. The failures follow one another: order, moments and victims come from the seed.
+3. Stop of the load, return of all the members and of the `SAFE` state, then reread of each confirmed
+   write with the checker of [`legio-chaos`](../legio-chaos/README.md). At most 32
+   rereads at a time.
 
-| Panne | Effet |
+| Failure | Effect |
 |---|---|
-| `vm-crash` | Une VM est coupée sans arrêt propre, puis redémarrée |
-| `partition` | Plus aucun trafic entre deux VM (iptables) |
-| `rolling-restart` | Chaque serveur redémarre à son tour, une fois le cluster `SAFE` |
-| `disk-full` | Le banc vérifie les copies avant de remplir le disque de données d’une VM. Après libération, il répare les serveurs de cette VM un par un et vérifie le retour à `SAFE`. |
-| `clock-skew` | L'horloge d'une VM avance (90 s par défaut), NTP coupé |
+| `vm-crash` | A VM is cut off without a clean stop, then started again |
+| `partition` | No more traffic between two VMs (iptables) |
+| `rolling-restart` | Each server restarts in turn, once the cluster is `SAFE` |
+| `disk-full` | The bench checks the copies before it fills the data disk of a VM. After the space is freed, it repairs the servers of this VM one by one and checks the return to `SAFE`. |
+| `clock-skew` | The clock of a VM moves forward (90 s by default), NTP off |
 
-**Reprise après saturation du disque.** Un journal qui a échoué refuse les écritures jusqu’au redémarrage du serveur. Le cluster peut donc rester en `AT_RISK` jusqu’à la réparation du dernier journal. Pour ce scénario, le banc exige au moins une copie de secours et un cluster `SAFE` avant de remplir le disque.
+**Recovery after the disk was full.** A journal that has failed refuses writes until the server restarts. The cluster can therefore stay `AT_RISK` until the last journal is repaired. For this scenario, the bench requires at least one backup copy and a `SAFE` cluster before it fills the disk.
 
-Entre les redémarrages, le banc vérifie les métriques locales de chaque serveur. Tous doivent être prêts, voir tous les membres, avoir un placement sur des hôtes distincts et servir les maps persistantes sans perte déclarée. Seuls les serveurs de la VM touchée qui attendent encore leur redémarrage peuvent signaler des copies manquantes. Si un serveur déjà redémarré ne récupère pas ses copies, le banc s’arrête avant le suivant. Le scénario `rolling-restart` continue d’exiger `SAFE` avant chaque arrêt.
+Between the restarts, the bench checks the local metrics of each server. All of them must be ready, see all the members, have a placement on distinct hosts and serve the persistent maps without a declared loss. Only the servers of the affected VM that are still waiting for their restart may report missing copies. If a server already restarted does not recover its copies, the bench stops before the next one. The `rolling-restart` scenario still requires `SAFE` before each stop.
 
-## Options de `run`
+## Options of `run`
 
-| Option | Défaut | Effet |
+| Option | Default | Effect |
 |---|---|---|
-| `--version` | obligatoire | Version inscrite dans le rapport |
-| `--duration` | `30m` | Charge totale, paliers compris |
-| `--steps`, `--step-length` | `8,16,32,64,128`, `60s` | Clients de chaque palier et durée d'un palier |
-| `--faults` | les cinq | Liste, ou `none` |
-| `--fault-length`, `--clock-skew` | `60s`, `90` | Durée d'une panne, décalage en secondes |
-| `--shuffle`, `--seed` | `true`, tirée | Ordre tiré de la graine |
-| `--servers`, `--backups` | `4`, `2` | Serveurs par VM, copies de secours |
-| `--consistency` | `QUORUM` | Niveau des écritures vérifiées |
-| `--witness-writers`, `--witness-pause-ms` | un par serveur, `50` | Écrivains vérifiés |
-| `--keys`, `--value-bytes`, `--file-bytes` | `10000`, `1024`, `65536` | Taille des données |
-| `--mix` | voir `Workload.Op` | Poids des opérations, par exemple `map.put=50,file.rw=0` |
-| `--recovery-timeout`, `--sample-every` | `5m`, `30s` | Attente de `SAFE`, relevé du CPU et de la mémoire |
-| `--baseline` | aucun | `stress.properties` de référence |
-| `--max-drop`, `--max-rise`, `--floor-us` | `15`, `30`, `2000` | Baisse de débit et hausse de p99 admises (%), hausse ignorée (µs) |
-| `--out` | `build/stress` | Dossier du rapport |
+| `--version` | required | Version written in the report |
+| `--duration` | `30m` | Total load, steps included |
+| `--steps`, `--step-length` | `8,16,32,64,128`, `60s` | Clients of each step and duration of a step |
+| `--faults` | all five | List, or `none` |
+| `--fault-length`, `--clock-skew` | `60s`, `90` | Duration of a failure, offset in seconds |
+| `--shuffle`, `--seed` | `true`, drawn | Order drawn from the seed |
+| `--servers`, `--backups` | `4`, `2` | Servers per VM, backup copies |
+| `--consistency` | `QUORUM` | Level of the verified writes |
+| `--witness-writers`, `--witness-pause-ms` | one per server, `50` | Verified writers |
+| `--keys`, `--value-bytes`, `--file-bytes` | `10000`, `1024`, `65536` | Size of the data |
+| `--mix` | see `Workload.Op` | Weight of the operations, for example `map.put=50,file.rw=0` |
+| `--recovery-timeout`, `--sample-every` | `5m`, `30s` | Wait for `SAFE`, sampling of the CPU and the memory |
+| `--baseline` | none | Reference `stress.properties` |
+| `--max-drop`, `--max-rise`, `--floor-us` | `15`, `30`, `2000` | Accepted throughput drop and p99 rise (%), ignored rise (µs) |
+| `--out` | `build/stress` | Folder of the report |
 
-Codes de sortie : `0` réussi, `1` écriture perdue, panne en échec ou erreur, `2` régression de
-performance seulement, `64` arguments invalides.
+Exit codes: `0` success, `1` lost write, failure scenario that did not succeed, or error, `2` performance regression
+only, `64` invalid arguments.
 
-## Sous Windows
+## On Windows
 
-Préparez la machine une fois :
+Prepare the machine once:
 
-1. Hyper-V actif, avec le « Default Switch », Java 25 et Vagrant : `winget install Hashicorp.Vagrant`.
-2. Un compte administrateur : le banc crée des VM et coupe leur alimentation.
-3. Variables facultatives : `VAGRANT_HOME` et `VAGRANT_DOTFILE_PATH`, pour placer les images et l'état
-   des VM sur un autre disque.
+1. Hyper-V turned on, with the "Default Switch", Java 25 and Vagrant: `winget install Hashicorp.Vagrant`.
+2. An administrator account: the bench creates VMs and cuts their power.
+3. Optional variables: `VAGRANT_HOME` and `VAGRANT_DOTFILE_PATH`, to put the images and the state
+   of the VMs on another disk.
 
-Puis, dans PowerShell, à la racine du dépôt :
+Then, in PowerShell, at the repository root:
 
 ```powershell
 $env:VAGRANT_CWD = "$PWD\legio-stress\vagrant"
@@ -145,7 +149,7 @@ vagrant up
 vagrant destroy --force
 ```
 
-`plan` compare la taille voulue à la mémoire libre, moins une réserve de 4 Gio. Avec `--shrink true`, il
-réduit les VM et leur nombre de serveurs si la mémoire manque ; sans cette option, il refuse. Dans les
-deux cas, il refuse en dessous de 3 Gio par VM : il faut au moins 13 Gio libres, et 22 Gio pour la taille
-prévue.
+`plan` compares the requested size with the free memory, minus a reserve of 4 GiB. With `--shrink true`, it
+reduces the VMs and their number of servers if memory is short; without this option, it refuses. In both
+cases, it refuses below 3 GiB per VM: you need at least 13 GiB free, and 22 GiB for the planned
+size.

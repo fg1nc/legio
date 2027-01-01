@@ -1,32 +1,36 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-chaos
 
-Un banc de pannes réelles : cinq conteneurs `legio-server` sous Docker Compose, des clients qui
-écrivent et lisent pendant qu'on casse le cluster, puis un vérificateur d'historique. Il sert à
-vérifier, sur le vrai réseau et de vrais processus, qu'aucune écriture acquittée n'est perdue.
+[Français](README.fr.md)
 
-- **Dépend de** : rien d'autre que le JDK (`java.net.http`) ; il parle à l'API HTTP de
-  [`legio-server`](../legio-server/README.md) et pilote la ligne de commande `docker`. Ce n'est ni une
-  bibliothèque ni un artefact publié.
-- **Prérequis** : le moteur Docker et Docker Compose. `./gradlew :legio-chaos:run` construit d'abord
-  l'image `legio-server` (`jibDockerBuild`), puis une image locale qui y ajoute `iptables` et
-  `libfaketime` ([`Dockerfile`](Dockerfile)). Les cinq conteneurs ont `NET_ADMIN` dans leur espace
-  réseau. L’image de test installe ses outils en root, puis exécute le serveur avec
-  l’UID et le GID 1000. Seules les commandes `iptables` du scénario de partition sont lancées
-  en root dans ces conteneurs. Les ports HTTP sont attribués sur la boucle locale (voir [`compose.yaml`](compose.yaml)).
-- Le build normal ne lance que les tests du vérificateur (`HistoryTest`).
+A bench of real failures: five `legio-server` containers under Docker Compose, clients that
+write and read while we break the cluster, then a history checker. It is used to
+verify, on the real network and with real processes, that no acknowledged write is lost.
 
-## Lancer
+- **Depends on**: nothing but the JDK (`java.net.http`); it talks to the HTTP API of
+  [`legio-server`](../legio-server/README.md) and drives the `docker` command line. It is neither a
+  library nor a published artifact.
+- **Prerequisites**: the Docker engine and Docker Compose. `./gradlew :legio-chaos:run` first builds
+  the `legio-server` image (`jibDockerBuild`), then a local image that adds `iptables` and
+  `libfaketime` to it ([`Dockerfile`](Dockerfile)). The five containers have `NET_ADMIN` in their network
+  namespace. The test image installs its tools as root, then runs the server with
+  UID and GID 1000. Only the `iptables` commands of the partition scenario are run
+  as root in these containers. The HTTP ports are assigned on the loopback (see [`compose.yaml`](compose.yaml)).
+- The normal build runs only the tests of the checker (`HistoryTest`).
+
+## Run
 
 ```bash
 ./gradlew :legio-chaos:run -Pscenario=partition -Pduration=45 -Pseed=42
-legio-chaos partition 45 42       # après ./gradlew devInstall ; l'image legio-server doit déjà exister
+legio-chaos partition 45 42       # after ./gradlew devInstall; the legio-server image must already exist
 ```
 
-Le lanceur installé ne construit pas l'image : lancez d'abord `./gradlew :legio-server:jibDockerBuild`.
-Le projet Compose s'appelle `legio-chaos` et ne sert qu'à un essai à la fois. Après une interruption
-forcée : `docker compose -p legio-chaos -f legio-chaos/compose.yaml down`.
+The installed launcher does not build the image: first run `./gradlew :legio-server:jibDockerBuild`.
+The Compose project is named `legio-chaos` and serves only one trial at a time. After a forced
+interruption: `docker compose -p legio-chaos -f legio-chaos/compose.yaml down`.
 
-Sortie d'un essai réussi (la commande échoue sinon) :
+Output of a successful trial (the command fails otherwise):
 
 ```
 scenario=crash duration=10 seed=1
@@ -34,50 +38,50 @@ client0 Report[acknowledged=26, reads=25, errors=4, lost=0, unverified=0, invent
 …
 ```
 
-## Paramètres
+## Parameters
 
-| Paramètre Gradle | Défaut | Effet |
+| Gradle parameter | Default | Effect |
 |---|---|---|
-| `scenario` | `crash` | `crash` : un nœud tué (`docker kill`) puis relancé ; `pause` : gelé puis repris ; `restart` : trois redémarrages ; `partition` : coupure 2 contre 3 (`iptables`) ; `clock` : horloge d'un nœud avancée de 60 s (`libfaketime`) |
-| `duration` | `30` | Secondes de charge (minimum 3), hors démarrage, commandes Docker et vérification. La panne dure la moitié, au milieu |
-| `seed` | `1` | Choix des nœuds victimes, sans garantie de reproduire les délais du réseau |
+| `scenario` | `crash` | `crash`: a node killed (`docker kill`) then started again; `pause`: frozen then resumed; `restart`: three restarts; `partition`: a 2 against 3 cut (`iptables`); `clock`: the clock of a node moved forward by 60 s (`libfaketime`) |
+| `duration` | `30` | Seconds of load (minimum 3), excluding startup, Docker commands and verification. The failure lasts half of it, in the middle |
+| `seed` | `1` | Choice of the victim nodes, with no guarantee of reproducing the network delays |
 
-| Variable d'environnement | Défaut | Effet |
+| Environment variable | Default | Effect |
 |---|---|---|
-| `LEGIO_CHAOS_BACKUPS` | `1` | Copies de secours des nœuds (`LEGIO_BACKUP_COUNT`) |
-| `LEGIO_CHAOS_CONSISTENCY` | aucune | Niveau demandé par l'en-tête `X-Legio-Consistency` à chaque requête (par exemple `QUORUM`) ; le banc vérifie que le serveur le confirme |
+| `LEGIO_CHAOS_BACKUPS` | `1` | Backup copies of the nodes (`LEGIO_BACKUP_COUNT`) |
+| `LEGIO_CHAOS_CONSISTENCY` | none | Level requested by the `X-Legio-Consistency` header in each request (for example `QUORUM`); the bench checks that the server confirms it |
 
-Par exemple, une coupure 2 contre 3 avec une majorité de trois copies sur cinq :
+For example, a 2 against 3 cut with a majority of three copies out of five:
 
 ```bash
 LEGIO_CHAOS_BACKUPS=4 LEGIO_CHAOS_CONSISTENCY=QUORUM \
   ./gradlew :legio-chaos:run -Pscenario=partition -Pduration=36 -Pseed=51
 ```
 
-Pendant la coupure, la minorité ne peut pas réunir trois réponses. Les requêtes refusées ou
-expirées figurent dans `errors`.
+During the cut, the minority cannot gather three replies. The requests that are refused or
+timed out appear in `errors`.
 
-## Ce qui est vérifié
+## What is verified
 
-Chaque client écrit sur son nœud, lit à tour de rôle sur les cinq et garde une clé témoin par
-écriture. Après le retour à cinq membres, il relit depuis le premier nœud les témoins acquittés et
-son dernier registre. Le rapport compte les erreurs (transport ou HTTP), les écritures **perdues**,
-**non vérifiées**, les valeurs **inventées** et les **régressions** ; une anomalie, ou une
-vérification finale incomplète, fait échouer la commande. Une requête expirée a pu être appliquée, et
-une lecture obsolète peut être transitoire : un essai vert ne prouve pas la cohérence de toutes les
-répliques. Sans variables, la politique par défaut autorise des lectures plus anciennes de l'autre côté
-d'une coupure ; le vérificateur signale ces régressions dans les deux modes.
+Each client writes on its node, reads from the five in turn and keeps a witness key per
+write. After the return to five members, it rereads from the first node the acknowledged witnesses and
+its last register. The report counts the errors (transport or HTTP), the **lost** writes, the
+**unverified** ones, the **invented** values and the **regressions**; an anomaly, or an
+incomplete final verification, makes the command fail. A request that timed out may have been applied, and
+a stale read can be transient: a green trial does not prove the consistency of all the
+replicas. Without variables, the default policy allows older reads on the other side
+of a cut; the checker reports these regressions in both modes.
 
-## Voir aussi
+## See also
 
-[Référence](../REFERENCE.fr.md#banc-de-pannes-réelles) · [ARCHITECTURE.md](../ARCHITECTURE.md) (§10, tests) ·
-le test déterministe équivalent, sans Docker : `./gradlew :legio-core:simTest`, et la démo
-`split-heal` de [`legio-examples`](../legio-examples/README.md) (coupure 2 | 3 en mémoire).
+[Reference](../docs/REFERENCE.md#real-failure-bench) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (§10, tests) ·
+the equivalent deterministic test, without Docker: `./gradlew :legio-core:simTest`, and the
+`split-heal` demo of [`legio-examples`](../legio-examples/README.md) (2 | 3 cut in memory).
 
 ## Endurance
 
-Ce parcours garde le même cluster pendant toute la durée demandée. Lancez les scénarios de panne
-séparément. Vérifiez d’abord qu’aucun autre essai n’utilise le projet Compose `legio-chaos`.
+This run keeps the same cluster for the whole requested duration. Run the failure scenarios
+separately. First check that no other trial uses the Compose project `legio-chaos`.
 
 ```bash
 ./gradlew :legio-server:jibDockerBuild :legio-chaos:classes
@@ -86,19 +90,19 @@ LEGIO_CHAOS_BACKUPS=4 LEGIO_CHAOS_CONSISTENCY=QUORUM \
   java -cp build/classes/java/main io.fginc.legio.chaos.Endurance 86400 /tmp/legio-endurance-24h
 ```
 
-Le premier argument fixe la durée de charge en secondes, hors préparation et relecture finale.
-Le répertoire de résultats doit être nouveau. Chaque client écrit sur une clé unique, lit sur un
-autre membre en cas de succès, puis attend deux secondes. Les cinq clients conservent leurs
-acquittements dans les fichiers `.acked`. Après convergence, chacun relit tous ses témoins
-depuis le premier membre. Les journaux TSV enregistrent l’instant UTC, le numéro du membre
-(à partir de zéro), la commande, la clé, le succès et la valeur. Les relevés Docker JSONL couvrent
-le démarrage, la charge environ chaque minute, la convergence et la fin des vérifications.
+The first argument sets the load duration in seconds, excluding preparation and the final reread.
+The results directory must be new. Each client writes to a unique key, reads from
+another member on success, then waits two seconds. The five clients keep their
+acknowledgments in the `.acked` files. After convergence, each one rereads all its witnesses
+from the first member. The TSV logs record the UTC instant, the number of the member
+(starting from zero), the command, the key, the success and the value. The Docker JSONL records cover
+the startup, the load about every minute, the convergence and the end of the verifications.
 
-Le fichier `SUCCESS` apparaît seulement après une vérification complète et l’arrêt du banc.
-Une lecture impossible, absente ou différente fait échouer la vérification. Les écritures sans
-confirmation sont comptées séparément, car leur effet est inconnu. Contrôlez aussi leur fréquence
-pour évaluer la disponibilité. Les témoins s’accumulent volontairement dans le cluster, avec
-environ 216 000 clés en 24 heures à ce rythme. Un exercice court utilise les mêmes vérifications,
-par exemple avec `10` à la place de `86400` et un autre dossier.
+The `SUCCESS` file appears only after a complete verification and the stop of the bench.
+A read that is impossible, absent or different makes the verification fail. Writes without
+confirmation are counted separately, because their effect is unknown. Also check how often they occur
+to assess availability. The witnesses accumulate in the cluster on purpose, with
+about 216,000 keys in 24 hours at this rate. A short exercise uses the same verifications,
+for example with `10` instead of `86400` and another folder.
 
-Les scénarios de coupure et de redémarrage décrits plus haut se lancent séparément.
+The partition and restart scenarios described above are run separately.

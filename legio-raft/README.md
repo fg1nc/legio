@@ -1,27 +1,31 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-raft
 
-Ce module réplique des décisions entre les votants d’un cluster. Il gère la
-formation des groupes, les élections, les lectures linéarisables, le journal et
-les instantanés. Il fournit aussi le registre privé des moteurs avec votants fixes.
+[Français](README.fr.md)
 
-## Choisir les dépendances
+This module replicates decisions among the voters of a cluster. It handles the
+formation of the groups, the elections, the linearizable reads, the log and
+the snapshots. It also provides the private registry of the engines with fixed voters.
 
-| Rôle du membre embarqué | Dépendances à ajouter au cœur |
+## Choose the dependencies
+
+| Role of the embedded member | Dependencies to add to the core |
 |---|---|
-| Stockage de maps sans configuration CP | Aucune |
-| Membre configuré avec `cpVoters` ou `cpMemberCount` positif | `legio-raft` |
-| Votant ou appelant des structures CP | [`legio-cp`](../legio-cp/README.md), qui apporte `legio-raft` |
-| Exécution Dataset ou Streaming | Le moteur apporte `legio-raft` via [`legio-coordination`](../legio-coordination/README.md) |
+| Map storage without CP configuration | None |
+| Member configured with `cpVoters` or a positive `cpMemberCount` | `legio-raft` |
+| Voter or caller of the CP structures | [`legio-cp`](../legio-cp/README.md), which brings `legio-raft` |
+| Dataset or Streaming execution | The engine brings `legio-raft` through [`legio-coordination`](../legio-coordination/README.md) |
 
-Le serveur et la console incluent les deux modules. La présence de leurs JAR
-ne déclenche aucune élection. Le membre charge le fournisseur de consensus
-seulement si la configuration active CP. En son absence, le démarrage échoue
-avant l’ouverture des connexions et le message indique `legio-raft`.
+The server and the console include both modules. The presence of their JARs
+triggers no election. The member loads the consensus provider
+only if the configuration enables CP. If the provider is absent, startup fails
+before the connections open and the message names `legio-raft`.
 
-## Démarrer un votant de stockage
+## Start a storage voter
 
-Pour une première utilisation avec des votants fixes, ajoutez ces dépendances
-sur les membres de stockage A et B.
+For a first use with fixed voters, add these dependencies
+on the storage members A and B.
 
 ```kotlin
 dependencies {
@@ -30,24 +34,24 @@ dependencies {
 }
 ```
 
-Donnez à chaque membre un identifiant unique. Déclarez le même ensemble de
-votants sur tous les membres du cluster, y compris les clients du registre.
-Par exemple, pour le membre A dans le [scénario de reprise Dataset](../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c), utilisez
+Give each member a unique identifier. Declare the same set of
+voters on all the members of the cluster, including the clients of the registry.
+For example, for member A in the [Dataset recovery scenario](../legio-dataset/README.md#resume-a-job-after-the-loss-of-c), use
 `LegioConfig.builder().nodeId("A").cpVoters("A", "B", "D")`.
-Lors de la formation initiale, A, B et D doivent se rencontrer. Ensuite, deux
-votants suffisent pour valider une décision.
+During the initial formation, A, B and D must meet. After that, two
+voters are enough to validate a decision.
 
-Sur un votant sans structures CP, `node.cp().groups()` affiche `metadata` et
-`legio.engines`. Une demande de verrou signale que `legio-cp` manque.
-Avec la sélection automatique par `cpMemberCount`, le registre des moteurs
-reste désactivé.
+On a voter without CP structures, `node.cp().groups()` displays `metadata` and
+`legio.engines`. A lock request reports that `legio-cp` is missing.
+With automatic selection through `cpMemberCount`, the engine registry
+stays disabled.
 
-Pour survivre à une coupure de tous les votants, utilisez des membres de données
-avec des maps persistantes et un répertoire durable distinct par votant.
-Un identifiant de membre seul ne restaure ni le vote ni le journal.
-Consultez les [conditions de reprise](../legio-coordination/README.md#configurer-les-votants).
+To survive an outage of all the voters, use data members
+with persistent maps and a separate durable directory per voter.
+A member identifier alone restores neither the vote nor the log.
+See the [recovery conditions](../legio-coordination/README.md#configure-the-voters).
 
-## Vérification
+## Verification
 
 ```sh
 ./gradlew :legio-raft:check :legio-core:moduleSmoke :legio-dataset:moduleSmoke :legio-server:providerSmoke

@@ -1,66 +1,70 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-examples
 
-Une démo courte et lisible par fonction clé de Legio, pour montrer comment s'en servir. Chaque démo
-démarre elle-même ses nœuds, montre une fonction, vérifie ce qu'elle affiche, puis arrête ses nœuds.
+[Français](README.fr.md)
 
-| Je veux… | Page |
+One short, readable demo per key feature of Legio, to show how to use it. Each demo
+starts its own nodes, shows a feature, checks what it prints, then stops its nodes.
+
+| I want to… | Page |
 | --- | --- |
-| lancer une démo ou parcourir le catalogue | [Démos](../docs/examples/demos.fr.md) ([English](../docs/examples/demos.md)) |
-| discuter en temps réel sur trois nœuds | [Rostra](../docs/examples/rostra.fr.md) ([English](../docs/examples/rostra.md)) |
-| appeler un serveur sans JVM côté client | [Clients HTTP](../docs/examples/http-clients.fr.md) ([English](../docs/examples/http-clients.md)) |
+| run a demo or browse the catalog | [Demos](../docs/examples/demos.md) ([Français](../docs/examples/demos.fr.md)) |
+| chat in real time on three nodes | [Rostra](../docs/examples/rostra.md) ([Français](../docs/examples/rostra.fr.md)) |
+| call a server without a JVM on the client side | [HTTP clients](../docs/examples/http-clients.md) ([Français](../docs/examples/http-clients.fr.md)) |
 
 ```bash
-./gradlew demo                      # liste les démos par thème (ou ./gradlew :legio-examples:run)
-./gradlew demo -Pdemo=redundancy    # lance une démo
+./gradlew demo                      # lists the demos by theme (or ./gradlew :legio-examples:run)
+./gradlew demo -Pdemo=redundancy    # runs a demo
 ```
 
-Ce module contient le code des démos, leur lanceur (`Demos`, commande `legio-demo`) et la galerie
-web locale (`DemoWeb`). La suite de cette page s'adresse à qui ajoute ou modifie une démo.
+This module contains the code of the demos, their launcher (`Demos`, command `legio-demo`) and the local
+web gallery (`DemoWeb`). The rest of this page is for anyone who adds or changes a demo.
 
-Tout passe par le logger (slf4j, rendu par Logback selon `src/main/resources/legio-examples-logback.xml`) : ce que montre la démo, en lignes
-simples sur la sortie standard (sans date ni niveau ; un avertissement ou une erreur garde son
-niveau) ; les logs des nœuds, sur la sortie d'erreur, avertissements seuls par défaut.
+Everything goes through the logger (slf4j, rendered by Logback according to `src/main/resources/legio-examples-logback.xml`): what the demo shows, as plain
+lines on standard output (without date or level; a warning or an error keeps its
+level); the logs of the nodes, on standard error, warnings only by default.
 
-## Ajouter une démo
+## Add a demo
 
-Chaque fonction clé arrive avec sa démo, dans la même pull request :
+Each key feature comes with its demo, in the same pull request:
 
-1. une classe dans `io.fginc.legio.examples.<domaine>` (un paquet par domaine : `map`, `serial`,
-   `cluster`, `files`, `crypto`, `security`, `compute`, `workflow`, `structures`, ou un nouveau), sur le modèle des autres : Javadoc de tutoriel,
-   `public static void run(DemoOutput out)`, et `main` qui appelle `Demos.main("<nom>")` ;
-2. une ligne dans `Demos.ALL`, à côté des démos du même thème (`DemoTheme`, nom, description d'une ligne, `MaClasse::run`) ;
-3. une ligne dans le tableau de ce thème de [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), au format
-   `` | `nom` | `paquet.Classe` | ce qu'elle montre | durée | ``, et sa traduction dans [`demos.md`](../docs/examples/demos.md#catalogue).
-   La galerie lit le tableau français : une démo sans ligne, ou une ligne sans démo, l'empêche de démarrer.
-   Gardez l'ordre de `Demos.ALL` : `DemosTest` compare les deux ;
-4. un titre français court dans `titles` de `src/main/resources/gallery/gallery.js`.
+1. a class in `io.fginc.legio.examples.<domain>` (one package per domain: `map`, `serial`,
+   `cluster`, `files`, `crypto`, `security`, `compute`, `workflow`, `structures`, or a new one), modeled on the others: tutorial Javadoc,
+   `public static void run(DemoOutput out)`, and a `main` that calls `Demos.main("<name>")`;
+2. a line in `Demos.ALL`, next to the demos of the same theme (`DemoTheme`, name, one-line description, `MyClass::run`);
+3. a row in the table of this theme in [`docs/examples/demos.fr.md`](../docs/examples/demos.fr.md#catalogue), in the format
+   `` | `name` | `package.Class` | what it shows | duration | ``, and its translation in [`demos.md`](../docs/examples/demos.md#catalogue).
+   The gallery reads the French table: a demo without a row, or a row without a demo, prevents it from starting.
+   Keep the order of `Demos.ALL`: `DemosTest` compares the two;
+4. a short French title in `titles` of `src/main/resources/gallery/gallery.js`.
 
-Le test `DemosTest` exécute chaque démo de `Demos.ALL` : rien d'autre à écrire.
+The `DemosTest` test runs each demo of `Demos.ALL`: nothing else to write.
 
-Règles (vérifiées par `ExamplesArchitectureTest` quand c'est possible) :
+Rules (checked by `ExamplesArchitectureTest` when possible):
 
-- **API publique seulement** : `io.fginc.legio`, `io.fginc.legio.api` et `io.fginc.legio.spi`, jamais `io.fginc.legio.internal`.
-- **Tout passe par le logger** : ce qu'on montre par `DemoOutput` (`step` pour une étape,
-  `println`, `printf`), qui écrit dans le logger slf4j `io.fginc.legio.examples` ; jamais `System.out`
-  ni `System.err`, même pour la liste des démos. Le test lit ce logger.
-- **Ce qu'on affiche est vérifié** : `Expect.that(condition, "ce qui doit arriver")` là où la démo dit
-  au lecteur ce qu'il doit voir, pour que le test échoue si Legio cesse de le faire.
-- **Attendre une condition, jamais un temps fixe** : `cluster.awaitMembers(…)`,
-  `DemoCluster.awaitRedundancy(…)`, `Await.until(…)` (30 s au plus) ; une démo reste rapide sur une
-  machine libre et juste sur une machine chargée.
-- **Quelques secondes au plus** par démo.
+- **Public API only**: `io.fginc.legio`, `io.fginc.legio.api` and `io.fginc.legio.spi`, never `io.fginc.legio.internal`.
+- **Everything goes through the logger**: what you show goes through `DemoOutput` (`step` for a step,
+  `println`, `printf`), which writes to the slf4j logger `io.fginc.legio.examples`; never `System.out`
+  or `System.err`, even for the list of demos. The test reads this logger.
+- **What you print is checked**: `Expect.that(condition, "what must happen")` where the demo tells
+  the reader what to see, so that the test fails if Legio stops doing it.
+- **Wait for a condition, never for a fixed time**: `cluster.awaitMembers(…)`,
+  `DemoCluster.awaitRedundancy(…)`, `Await.until(…)` (30 s at most); a demo stays fast on a
+  free machine and correct on a loaded machine.
+- **A few seconds at most** per demo.
 
-Outils communs, dans `io.fginc.legio.examples` :
+Common tools, in `io.fginc.legio.examples`:
 
-| Classe | Rôle |
+| Class | Role |
 |---|---|
-| `DemoCluster` | Les nœuds d'une démo : `withSlots(n)`, `start(i)`, `start(i, config -> …)` pour un réglage propre au nœud, `startInChildJvm(i)`, `awaitMembers`, `awaitRedundancy` ; `close()` arrête tout. Détection des pannes en 1 s environ (5 s par défaut) |
-| `ChildNode` | Un nœud dans une JVM à part, même classpath : `kill()` le tue comme une machine qui plante (`kill -9`), seul moyen de le faire avec l'API publique. Il s'arrête de lui-même si la démo meurt |
-| `Await`, `Expect` | Attendre une condition, vérifier ce qu'on montre |
-| `DemoOutput` | Ce que montre la démo, par le logger `io.fginc.legio.examples` (une ligne simple, le niveau seulement pour un avertissement ou une erreur) |
+| `DemoCluster` | The nodes of a demo: `withSlots(n)`, `start(i)`, `start(i, config -> …)` for a setting specific to the node, `startInChildJvm(i)`, `awaitMembers`, `awaitRedundancy`; `close()` stops everything. Failure detection in about 1 s (5 s by default) |
+| `ChildNode` | A node in a separate JVM, same classpath: `kill()` kills it like a machine that crashes (`kill -9`), the only way to do it with the public API. It stops by itself if the demo dies |
+| `Await`, `Expect` | Wait for a condition, check what you show |
+| `DemoOutput` | What the demo shows, through the logger `io.fginc.legio.examples` (a plain line, the level only for a warning or an error) |
 
-## Pas encore de démo
+## No demo yet
 
-- **Simulation déterministe** (une coupure réseau rejouée à partir d'une graine) : le testkit
-  `io.fginc.legio.sim` vit dans les sources de test de `legio-core` et s'appuie sur des classes internes ;
-  il n'est pas publié. Sa démo viendra avec le module `legio-testkit` (voir ARCHITECTURE.md, §10).
+- **Deterministic simulation** (a network partition replayed from a seed): the
+  `io.fginc.legio.sim` testkit lives in the test sources of `legio-core` and relies on internal classes;
+  it is not published. Its demo will come with the `legio-testkit` module (see ARCHITECTURE.md, §10).

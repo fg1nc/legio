@@ -1,58 +1,62 @@
-# Interroger les maps de Legio par JDBC
+<!-- Keep in sync with README.fr.md. -->
 
-Avec [legio-server](../legio-server/README.md#jdbc), activez directement le service avec `--jdbc --jdbc-tables=orders`.
+# Query Legio maps over JDBC
 
-Le pilote `io.fginc.legio:legio-jdbc` (Java 17 ou plus récent) interroge un
-[membre équipé de legio-jdbc-server](../legio-jdbc-server/README.md) par Apache Avatica 1.28 et Protobuf.
-Le pilote fonctionne sur le classpath sans membre Legio, Calcite SQL ni moteur Dataset côté client.
-Ces modules sont en développement pour la 0.11.0.
+[Français](README.fr.md)
 
-## Construire le pilote
+With [legio-server](../legio-server/README.md#jdbc), enable the service directly with `--jdbc --jdbc-tables=orders`.
 
-Sur la branche qui contient ce module, utilisez un JDK 25 à la racine du dépôt.
-Choisissez la commande selon le format souhaité.
+The driver `io.fginc.legio:legio-jdbc` (Java 17 or later) queries a
+[member equipped with legio-jdbc-server](../legio-jdbc-server/README.md) through Apache Avatica 1.28 and Protobuf.
+The driver works on the classpath, with no Legio member, no Calcite SQL and no Dataset engine on the client side.
+These modules are in development for 0.11.0.
 
-| Commande | Résultat |
+## Build the driver
+
+On the branch that contains this module, use a JDK 25 at the root of the repository.
+Choose the command for the format you want.
+
+| Command | Result |
 | --- | --- |
-| `./gradlew :legio-jdbc:driverFatJar` | Un seul fichier `legio-jdbc/build/libs/legio-jdbc-<version>-all.jar` pour un outil SQL |
-| `./gradlew :legio-jdbc:driver` | Le pilote et toutes ses dépendances dans `legio-jdbc/build/driver/` |
-| `./gradlew :legio-jdbc:driverZip` | Une archive `legio-jdbc/build/distributions/legio-jdbc-<version>-driver.zip` à décompresser |
-| `./gradlew :legio-jdbc:publishToMavenLocal` | Le pilote et ses métadonnées dans le dépôt Maven local |
+| `./gradlew :legio-jdbc:driverFatJar` | A single file `legio-jdbc/build/libs/legio-jdbc-<version>-all.jar` for a SQL tool |
+| `./gradlew :legio-jdbc:driver` | The driver and all its dependencies in `legio-jdbc/build/driver/` |
+| `./gradlew :legio-jdbc:driverZip` | An archive `legio-jdbc/build/distributions/legio-jdbc-<version>-driver.zip` to unzip |
+| `./gradlew :legio-jdbc:publishToMavenLocal` | The driver and its metadata in the local Maven repository |
 
-Dans un outil SQL, chargez **uniquement le JAR `-all.jar`** ou **tous les JAR** du dossier
-`driver/`. Évitez de mélanger les deux distributions. La tâche `jar` seule produit
-le pilote sans ses dépendances. Dans une application Gradle, après publication locale, ajoutez
-`mavenLocal()` et `mavenCentral()` aux dépôts, puis `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
-aux dépendances. Utilisez la version de votre branche.
+In a SQL tool, load **only the `-all.jar` JAR** or **all the JARs** of the
+`driver/` folder. Do not mix the two distributions. The `jar` task alone produces
+the driver without its dependencies. In a Gradle application, after publishing locally, add
+`mavenLocal()` and `mavenCentral()` to the repositories, then `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
+to the dependencies. Use the version of your branch.
 
-## IntelliJ IDEA avec Database Tools
+## IntelliJ IDEA with Database Tools
 
-1. Lancez `./gradlew :legio-jdbc:driverFatJar`. Pour démarrer les deux membres de démonstration, lancez ensuite `./gradlew :legio-jdbc-server:jdbcDemo`.
-2. Dans **Data Sources and Drivers → Drivers**, créez un pilote nommé Legio.
-3. Dans **Driver Files → + → Custom JARs**, ajoutez uniquement `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
-4. Sélectionnez la classe `io.fginc.legio.jdbc.LegioDriver`. Créez une source avec ce pilote, **No auth** pour la démo et l’URL `jdbc:legio://127.0.0.1:8765`.
-5. Cliquez sur **Test Connection**, puis essayez le SELECT ci-dessous avec le dialecte SQL générique.
+1. Run `./gradlew :legio-jdbc:driverFatJar`. To start the two demo members, then run `./gradlew :legio-jdbc-server:jdbcDemo`.
+2. In **Data Sources and Drivers → Drivers**, create a driver named Legio.
+3. In **Driver Files → + → Custom JARs**, add only `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
+4. Select the class `io.fginc.legio.jdbc.LegioDriver`. Create a source with this driver, **No auth** for the demo and the URL `jdbc:legio://127.0.0.1:8765`.
+5. Click **Test Connection**, then try the SELECT below with the generic SQL dialect.
 
-Le serveur répond aux sondes `SELECT 'keep alive'` et `SELECT 1` sans accéder aux maps.
-Si une ancienne démo renvoie `42000` à la sonde, mettez à jour le serveur et redémarrez-la.
+The server answers the probes `SELECT 'keep alive'` and `SELECT 1` without accessing the maps.
+If an old demo returns `42000` to the probe, update the server and restart the demo.
 
-## Essayer avec DBeaver
+## Try it with DBeaver
 
-Depuis la racine du dépôt avec un JDK 25, lancez la démonstration.
+From the root of the repository with a JDK 25, start the demo.
 
 ```sh
 ./gradlew :legio-jdbc:driver :legio-jdbc-server:jdbcDemo
 ```
 
-Deux membres dans la même JVM utilisent les ports locaux 18761 et 18762.
-Le deuxième déclare et remplit les maps. Le premier écoute sur le port 8765.
-Attendez le message `Ready`. Toute application locale peut lire ces deux maps tant que la démo tourne.
+Two members in the same JVM use the local ports 18761 and 18762.
+The second one declares and fills the maps. The first one listens on port 8765.
+Wait for the message `Ready`. Any local application can read these two maps while the demo runs.
 
-1. Dans **Database → Driver Manager → New**, créez un pilote générique nommé Legio.
-2. Dans **Libraries → Add File**, sélectionnez **tous les JAR** de `legio-jdbc/build/driver/`.
-3. Saisissez la classe `io.fginc.legio.jdbc.LegioDriver`, le modèle `jdbc:legio://{host}:{port}` et le port 8765.
-4. Créez une connexion à `jdbc:legio://127.0.0.1:8765` sans identifiants. Ouvrez **Tables → orders → Columns**.
-5. Ouvrez un éditeur SQL sur cette connexion et exécutez la requête avec **Ctrl+Entrée**.
+1. In **Database → Driver Manager → New**, create a generic driver named Legio.
+2. In **Libraries → Add File**, select **all the JARs** of `legio-jdbc/build/driver/`.
+3. Enter the class `io.fginc.legio.jdbc.LegioDriver`, the template `jdbc:legio://{host}:{port}` and port 8765.
+4. Create a connection to `jdbc:legio://127.0.0.1:8765` without credentials. Open **Tables → orders → Columns**.
+5. Open a SQL editor on this connection and run the query with **Ctrl+Enter**.
 
 ```sql
 SELECT "city", COUNT(*) AS orders_count, SUM("amount") AS total
@@ -66,16 +70,16 @@ GROUP BY "city"
 | Nantes | 1 | 65 |
 | Paris | 2 | 200 |
 
-L’ordre des lignes peut varier. Les guillemets doubles conservent la casse dans l’analyseur de DBeaver.
-La table `samples` contient 300 lignes, dont une avec un libellé NULL.
-Sur la démo, `UPDATE orders SET amount = 0 WHERE id = -1` doit échouer avec SQLState `42000`.
-Arrêtez la démo avec **Ctrl+C**.
+The order of the rows can vary. The double quotes keep the case in the DBeaver parser.
+The `samples` table contains 300 rows, one of them with a NULL label.
+On the demo, `UPDATE orders SET amount = 0 WHERE id = -1` must fail with SQLState `42000`.
+Stop the demo with **Ctrl+C**.
 
-## Métadonnées des clés primaires
+## Primary key metadata
 
-Le pilote Legio expose la clé simple des tables gérées avec `DatabaseMetaData.getPrimaryKeys`.
-Le nom de table est littéral et la recherche ignore la casse. Le résultat conserve les noms
-du catalogue. Les caractères `%` et `_` ne sont pas des jokers ici.
+The Legio driver exposes the single-column key of managed tables with `DatabaseMetaData.getPrimaryKeys`.
+The table name is literal and the search ignores case. The result keeps the names
+of the catalog. The characters `%` and `_` are not wildcards here.
 
 ```java
 try (var keys = connection.getMetaData().getPrimaryKeys(null, null, "customers")) {
@@ -85,14 +89,14 @@ try (var keys = connection.getMetaData().getPrimaryKeys(null, null, "customers")
 }
 ```
 
-La colonne `KEY_SEQ` vaut 1. La contrainte anonyme laisse `PK_NAME` à NULL. Les maps Java,
-les tables absentes et celles hors des droits du lecteur renvoient toutes un résultat vide.
-Avatica 1.28 ne transporte pas directement cet appel. Utilisez le pilote et le serveur Legio
-à jour pour afficher les clés. Avec un ancien serveur, la liste reste vide.
+The `KEY_SEQ` column is 1. The constraint has no name, so `PK_NAME` stays NULL. Java maps,
+absent tables and tables outside the rights of the reader all return an empty result.
+Avatica 1.28 does not carry this call directly. Use an up-to-date Legio driver and server
+to display the keys. With an old server, the list stays empty.
 
-## Depuis Java
+## From Java
 
-Ajoutez le pilote et ses dépendances au classpath. JDBC découvre le pilote automatiquement.
+Add the driver and its dependencies to the classpath. JDBC discovers the driver automatically.
 
 ```java
 try (var c = DriverManager.getConnection("jdbc:legio://127.0.0.1:8765");
@@ -105,37 +109,37 @@ try (var c = DriverManager.getConnection("jdbc:legio://127.0.0.1:8765");
 }
 ```
 
-Pour une connexion distante, utilisez `jdbc:legio:https://sql.example.org:8765` et fournissez
-`user` et `password` séparément à JDBC. La JVM doit faire confiance au certificat du serveur.
-Le pilote refuse les secrets dans l’URL, les redirections, les options Avatica et le HTTP en dehors
-de `127.0.0.1`, `localhost` et `[::1]`. Il se connecte directement, sans proxy système.
+For a remote connection, use `jdbc:legio:https://sql.example.org:8765` and supply
+`user` and `password` separately to JDBC. The JVM must trust the certificate of the server.
+The driver refuses secrets in the URL, redirects, Avatica options and HTTP outside
+`127.0.0.1`, `localhost` and `[::1]`. It connects directly, without a system proxy.
 
-Pour tester le service local avec le pilote Apache Avatica standard, utilisez
+To test the local service with the standard Apache Avatica driver, use
 `jdbc:avatica:remote:url=http://127.0.0.1:8765/avatica;serialization=protobuf`.
 
-## Lectures longues
+## Long reads
 
-Une lecture n’a pas de durée limite par défaut. Trois moyens l’arrêtent et demandent l’annulation du calcul
-sur le cluster.
+A read has no time limit by default. You can stop it in three ways, and each one requests the cancellation of the
+computation on the cluster.
 
-| Moyen | Erreur reçue par la lecture |
+| Way | Error received by the read |
 | --- | --- |
-| `Statement.setQueryTimeout(secondes)`, pour chaque appel à `execute`, `executeQuery` ou `next` | `SQLTimeoutException`, SQLState `HYT00` |
-| `Statement.cancel()` depuis un autre thread | SQLState `57014` |
-| `Connection.close()` depuis un autre thread | SQLState `24000`, `07000` ou `08003` selon le moment |
+| `Statement.setQueryTimeout(seconds)`, for each call to `execute`, `executeQuery` or `next` | `SQLTimeoutException`, SQLState `HYT00` |
+| `Statement.cancel()` from another thread | SQLState `57014` |
+| `Connection.close()` from another thread | SQLState `24000`, `07000` or `08003` depending on the moment |
 
-Après un délai dépassé ou une annulation, ouvrez un nouveau statement. La connexion reste utilisable.
-Une écriture déjà commencée va à son terme. Le pilote Avatica standard ignore `setQueryTimeout`, et son
-`cancel()` n’interrompt pas l’attente des lignes.
+After a timeout or a cancellation, open a new statement. The connection stays usable.
+A write that has already started runs to its end. The standard Avatica driver ignores `setQueryTimeout`, and its
+`cancel()` does not interrupt the wait for the rows.
 
-## Tables gérées
+## Managed tables
 
-Avec les [autorisations d’écriture](../legio-server/README.md#tables-gérées-et-écritures), le même pilote accepte
-`CREATE TABLE`, `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPSERT`, `UPDATE` et `DELETE` en autocommit.
-Pour [vider ou supprimer une table gérée](../legio-jdbc-server/README.md#vider-ou-supprimer-une-table-gérée)
-avec `TRUNCATE TABLE` ou `DROP TABLE`, le compte doit aussi disposer du droit de suppression.
-Les [lots JDBC](../legio-jdbc-server/README.md#upsert-et-lots-jdbc) regroupent jusqu’à 256 écritures par clé.
-`UPSERT` remplace toute la ligne. Une colonne nullable omise reprend la valeur `NULL`.
+With the [write permissions](../legio-server/README.md#managed-tables-and-writes), the same driver accepts
+`CREATE TABLE`, `ALTER TABLE … ADD COLUMN`, `INSERT`, `UPSERT`, `UPDATE` and `DELETE` in autocommit.
+To [empty or drop a managed table](../legio-jdbc-server/README.md#empty-or-drop-a-managed-table)
+with `TRUNCATE TABLE` or `DROP TABLE`, the account must also have the right to delete.
+[JDBC batches](../legio-jdbc-server/README.md#upsert-and-jdbc-batches) group up to 256 writes by key.
+`UPSERT` replaces the whole row. An omitted nullable column goes back to the value `NULL`.
 
 ```java
 try (var p = connection.prepareStatement("UPSERT INTO customers (id, name) VALUES (?, ?)")) {
@@ -149,20 +153,20 @@ try (var p = connection.prepareStatement("UPSERT INTO customers (id, name) VALUE
 }
 ```
 
-En cas d’erreur, `BatchUpdateException.getUpdateCounts()` contient les compteurs déjà confirmés.
-Si le pilote perd la réponse à une écriture, il signale `40003` et ne rejoue pas la requête.
-Vérifiez l’état de la ligne ou du catalogue avant toute nouvelle tentative.
-Les maps Java existantes restent en lecture seule.
+On an error, `BatchUpdateException.getUpdateCounts()` contains the counts already confirmed.
+If the driver loses the response to a write, it reports `40003` and does not replay the request.
+Check the state of the row or of the catalog before any new attempt.
+Existing Java maps stay read-only.
 
-## Périmètre de la démo en lecture seule
+## Scope of the read-only demo
 
-- En dehors des deux sondes, une seule instruction `SELECT` du [dialecte Legio SQL](../legio-sql/README.md) par appel.
-  Pas d’écriture, de transaction, de lot ni de création de table. Les maps Java ne déclarent pas de clé primaire SQL.
-- Les marqueurs `?` comparent directement une colonne dans `WHERE` avec `=`, `<>`, `<`, `<=`, `>`, `>=`
-  ou `IS [NOT] DISTINCT FROM`. Le pilote expose les types dans `getParameterMetaData()`.
-  Utilisez les méthodes JDBC correspondant à INTEGER, BIGINT, VARCHAR, BOOLEAN, DOUBLE, DECIMAL ou DATE.
-  Les valeurs sont liées dans l’arbre SQL et le plan est recalculé à chaque exécution.
-- `Statement.setMaxRows` peut raccourcir un résultat. Avatica 1.28 ne transmet pas cette limite
-  pour un `PreparedStatement` déjà préparé. Le plafond du serveur s’applique aux deux.
-- Fermez le statement et la connexion après usage. En cas de perte du service, ouvrez une nouvelle
-  connexion et relancez explicitement la lecture. Un curseur ne migre pas et les données ont pu évoluer.
+- Apart from the two probes, a single `SELECT` statement of the [Legio SQL dialect](../legio-sql/README.md) per call.
+  No write, transaction, batch or table creation. Java maps do not declare a SQL primary key.
+- The `?` markers compare a column directly in `WHERE` with `=`, `<>`, `<`, `<=`, `>`, `>=`
+  or `IS [NOT] DISTINCT FROM`. The driver exposes the types in `getParameterMetaData()`.
+  Use the JDBC methods that match INTEGER, BIGINT, VARCHAR, BOOLEAN, DOUBLE, DECIMAL or DATE.
+  The values are bound in the SQL tree and the plan is computed again at each execution.
+- `Statement.setMaxRows` can shorten a result. Avatica 1.28 does not pass on this limit
+  for a `PreparedStatement` that is already prepared. The cap of the server applies to both.
+- Close the statement and the connection after use. If the service is lost, open a new
+  connection and explicitly run the read again. A cursor does not migrate and the data may have changed.

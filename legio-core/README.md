@@ -1,89 +1,93 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-core
 
-Le cœur démarre un membre et réplique les maps entre JVM. Avec la configuration
-par défaut, la dépendance `io.fginc.legio:legio` suffit. Pour utiliser Dataset, Streaming
-ou les fichiers partagés, [choisissez les modules du membre](../docs/reference/member-capabilities.fr.md#façades-et-contrats)
-et activez les services correspondants.
+[Français](README.fr.md)
 
-- **Artefact** : `io.fginc.legio:legio` (le dossier s'appelle `legio-core`, le jar `legio`).
-- Le cœur dépend uniquement de [`legio-api`](../legio-api/README.md) et du JDK.
-  Il journalise par `System.Logger`.
-- **Module JPMS** `io.fginc.legio`. Le cœur exporte `io.fginc.legio` (API), `io.fginc.legio.spi` (extensions)
-  et `io.fginc.legio.engine` (contrats des moteurs). `io.fginc.legio.internal.*` peut changer à chaque version.
-- **Java 25 ou plus récent** (code compilé pour 25).
+The core starts a member and replicates the maps between JVMs. With the default
+configuration, the dependency `io.fginc.legio:legio` is enough. To use Dataset, Streaming
+or shared files, [choose the modules of the member](../docs/reference/member-capabilities.md#facades-and-contracts)
+and enable the corresponding services.
 
-## Utilisation
+- **Artifact**: `io.fginc.legio:legio` (the folder is called `legio-core`, the jar `legio`).
+- The core depends only on [`legio-api`](../legio-api/README.md) and the JDK.
+  It logs through `System.Logger`.
+- **JPMS module** `io.fginc.legio`. The core exports `io.fginc.legio` (API), `io.fginc.legio.spi` (extensions)
+  and `io.fginc.legio.engine` (contracts of the engines). `io.fginc.legio.internal.*` can change with each version.
+- **Java 25 or later** (code compiled for 25).
+
+## Usage
 
 ```kotlin
-// build.gradle.kts : dépôt GitHub Packages et version, voir « Dépendance Gradle et publication » de REFERENCE.md
+// build.gradle.kts: GitHub Packages repository and version, see "Gradle dependency and publishing" in REFERENCE.md
 dependencies { implementation("io.fginc.legio:legio:$legioVersion") }
 ```
 
 ```java
-try (LegioNode legio = LegioNode.start()) {                 // rejoint ou crée le cluster
-    Map<String, String> prix = legio.memberMap("prix");   // java.util.Map, partagée par tous les nœuds
-    prix.put("pomme", "3");
+try (LegioNode legio = LegioNode.start()) {                 // joins or creates the cluster
+    Map<String, String> prix = legio.memberMap("prices"); // java.util.Map, shared by all the nodes
+    prix.put("apple", "3");
 }
 ```
 
-Chaque nœud qui démarre avec le même nom de cluster le rejoint (multicast sur le réseau local, ou
-`LEGIO_SEEDS`). Le point d’entrée est `LegioNode`.
+Each node that starts with the same cluster name joins the cluster (multicast on the local network, or
+`LEGIO_SEEDS`). The entry point is `LegioNode`.
 
-| Méthode | Donne | Voir |
+| Method | Gives | See |
 |---|---|---|
-| `map(nom)`, `map(nom, clés, valeurs)` | Map de chaînes ou map typée avec codecs, commune avec Nuntius | [Contrat Java 17](../legio-api/README.md) |
-| `memberMap(nom)` | `io.fginc.legio.LegioMap`, un `ConcurrentMap` partitionné et répliqué | [Fonctionnalités](../REFERENCE.fr.md#fonctionnalités) |
-| `nextId` | identifiant produit localement par le cœur | [Structures distribuées](../REFERENCE.fr.md#structures-distribuées) |
-| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | structures distribuées avec `legio-collections` | [Structures distribuées](../REFERENCE.fr.md#structures-distribuées) |
-| `memberMap()` avec prédicat distribué, `project`, `aggregate`, index | [`legio-query`](../legio-query/README.md) sur appelants et membres de données | [Requêtes](../docs/reference/maps.fr.md#requêtes) |
-| `compute()`, `applications()`, `executor()`, `jobs()` | requêtes et applications avec `legio-compute`, tâches et jobs avec le service actif | [Calcul distribué](../docs/reference/compute.fr.md#calcul-distribué) |
-| `keyActivity(nom, clé)` | Placement et compteurs temporaires des copies, sans lecture de la valeur | [Flux](../docs/guides/observatory-flux.fr.md) |
-| `info()`, `clusterInfo()` | état du cluster | [État du cluster](../docs/reference/cluster.fr.md#état-du-cluster) |
+| `map(name)`, `map(name, keys, values)` | Map of strings or typed map with codecs, shared with Nuntius | [Java 17 contract](../legio-api/README.md) |
+| `memberMap(name)` | `io.fginc.legio.LegioMap`, a partitioned and replicated `ConcurrentMap` | [Features](../docs/REFERENCE.md#features) |
+| `nextId` | identifier produced locally by the core | [Distributed structures](../docs/REFERENCE.md#distributed-structures) |
+| `replicatedMap` (portable), `memberReplicatedMap` (native), `queue`, `topic`, `counter`, `crdtSet` | distributed structures with `legio-collections` | [Distributed structures](../docs/REFERENCE.md#distributed-structures) |
+| `memberMap()` with a distributed predicate, `project`, `aggregate`, indexes | [`legio-query`](../legio-query/README.md) on callers and data members | [Queries](../docs/reference/maps.md#queries) |
+| `compute()`, `applications()`, `executor()`, `jobs()` | queries and applications with `legio-compute`, tasks and jobs with the service enabled | [Distributed compute](../docs/reference/compute.md#distributed-computation) |
+| `keyActivity(name, key)` | Placement and temporary counters of the copies, without reading the value | [Flows](../docs/guides/observatory-flux.md) |
+| `info()`, `clusterInfo()` | state of the cluster | [Cluster state](../docs/reference/cluster.md#cluster-state) |
 
-Les extensions se branchent par `LegioConfig.Builder` : `Serializer` et `TypeSerializer`, `Transport`,
-`Discovery`, `PartitionStore`, `BlockStore`, `KeyProvider` (chiffrement), `MapTracer`, `Clock`
-(interfaces de `io.fginc.legio.spi`). Les modules [`legio-metrics`](../legio-metrics/README.md) et
-[`legio-otel`](../legio-otel/README.md) en sont des exemples.
+Extensions plug in through `LegioConfig.Builder`: `Serializer` and `TypeSerializer`, `Transport`,
+`Discovery`, `PartitionStore`, `BlockStore`, `KeyProvider` (encryption), `MapTracer`, `Clock`
+(interfaces of `io.fginc.legio.spi`). The modules [`legio-metrics`](../legio-metrics/README.md) and
+[`legio-otel`](../legio-otel/README.md) are examples of them.
 
-Pour un membre embarqué, ajoutez les modules de même version correspondant
-aux options activées. Les façades se compilent avec leur module ou leur client. Le serveur inclut les quatre moteurs. La console embarque
-le calcul, Dataset et Fichiers.
+For an embedded member, add the modules of the same version that correspond
+to the options you enable. The facades compile with their module or their client. The server includes the four engines. The console embeds
+Compute, Dataset and Files.
 
-| Option du membre | Module requis |
+| Option of the member | Required module |
 |---|---|
-| `cpMemberCount` positif ou `cpVoters` | [`legio-raft`](../legio-raft/README.md) sur tous les membres configurés, fourni aussi par `legio-cp` et `legio-coordination` |
-| Sessions, verrous, sémaphores, compteurs et maps CP | [`legio-cp`](../legio-cp/README.md) sur les votants, leurs remplaçants possibles et les membres appelants |
-| `backupMaps` et `restoreMaps` | [`legio-backup`](../legio-backup/README.md) sur le membre qui lance l’opération |
-| Maps répliquées intégralement, compteurs, ensembles, files et topics | [`legio-collections`](../legio-collections/README.md) sur tous les membres |
+| Positive `cpMemberCount` or `cpVoters` | [`legio-raft`](../legio-raft/README.md) on all the configured members, also provided by `legio-cp` and `legio-coordination` |
+| CP sessions, locks, semaphores, counters and maps | [`legio-cp`](../legio-cp/README.md) on the voters, their possible replacements and the calling members |
+| `backupMaps` and `restoreMaps` | [`legio-backup`](../legio-backup/README.md) on the member that starts the operation |
+| Fully replicated maps, counters, sets, queues and topics | [`legio-collections`](../legio-collections/README.md) on all the members |
 | `service(ClusterExecutor.SERVICE)` | [`legio-compute`](../legio-compute/README.md) |
-| `service(Datasets.SERVICE)` | [`legio-dataset`](../legio-dataset/README.md), qui apporte et active aussi le calcul |
+| `service(Datasets.SERVICE)` | [`legio-dataset`](../legio-dataset/README.md), which also brings and enables compute |
 | `service(Streams.SERVICE)` | [`legio-stream`](../legio-stream/README.md) |
-| `service(LegioFiles.SERVICE)` | [`legio-files`](../legio-files/README.md), qui fournit aussi le système de fichiers NIO `legio:` |
-| Bannière, tableau de `ClusterInfo` et inspection textuelle du sérialiseur par défaut | [`legio-reports`](../legio-reports/README.md) sur le membre qui affiche ou inspecte |
-| [Mesures JVM](../docs/guides/observatory-jvm.fr.md) de `jvmInfo` | [`legio-metrics`](../legio-metrics/README.md) sur le membre interrogé |
-| `KeyProvider` ou `LEGIO_KEY_CURRENT` | [`legio-crypto`](../legio-crypto/README.md) |
+| `service(LegioFiles.SERVICE)` | [`legio-files`](../legio-files/README.md), which also provides the NIO file system `legio:` |
+| Banner, table of `ClusterInfo` and text inspection of the default serializer | [`legio-reports`](../legio-reports/README.md) on the member that displays or inspects |
+| [JVM measurements](../docs/guides/observatory-jvm.md) of `jvmInfo` | [`legio-metrics`](../legio-metrics/README.md) on the member queried |
+| `KeyProvider` or `LEGIO_KEY_CURRENT` | [`legio-crypto`](../legio-crypto/README.md) |
 | `NearCacheConfig` | [`legio-nearcache`](../legio-nearcache/README.md) |
-| `TlsConfig.builder().pem(...)` ou `LEGIO_TLS_CERTIFICATE` | [`legio-pem`](../legio-pem/README.md) |
-| `trustedNode` ou `LEGIO_TRUST_DIR` | [`legio-trust`](../legio-trust/README.md) |
+| `TlsConfig.builder().pem(...)` or `LEGIO_TLS_CERTIFICATE` | [`legio-pem`](../legio-pem/README.md) |
+| `trustedNode` or `LEGIO_TRUST_DIR` | [`legio-trust`](../legio-trust/README.md) |
 
-Un membre qui se contente de répliquer les valeurs chiffrées peut fonctionner sans clés
-et sans `legio-crypto`. Le mTLS avec magasins PKCS12 directement configurés fonctionne
-sans `legio-pem` ni `legio-trust`.
+A member that only replicates the encrypted values can run without keys
+and without `legio-crypto`. mTLS with directly configured PKCS12 stores works
+without `legio-pem` or `legio-trust`.
 
-Sur le chemin des modules : `requires io.fginc.legio;` (voir [Modules Java](../REFERENCE.fr.md#modules-java)).
+On the module path: `requires io.fginc.legio;` (see [Java modules](../docs/REFERENCE.md#java-modules)).
 
-## Services entre membres
+## Services between members
 
-Un fournisseur [`MemberService`](src/main/java/io/fginc/legio/spi/MemberService.java) s’active
-sur un membre par `LegioConfig.Builder.service(capability)`. Les autres membres peuvent
-le découvrir et lui envoyer des octets avec `LegioNode.serviceDirectory()`, sans charger
-son implémentation. Voir [l’essai à deux JVM](../legio-service-test/README.md).
-Cette SPI expérimentale s’adresse aux extensions de confiance du cluster. Aucun service
-de ce type n’est activé par défaut.
+A [`MemberService`](src/main/java/io/fginc/legio/spi/MemberService.java) provider is enabled
+on a member with `LegioConfig.Builder.service(capability)`. The other members can
+discover it and send it bytes with `LegioNode.serviceDirectory()`, without loading
+its implementation. See [the test with two JVMs](../legio-service-test/README.md).
+This experimental SPI is meant for the trusted extensions of the cluster. No service
+of this kind is enabled by default.
 
-Un [`Connector`](src/main/java/io/fginc/legio/spi/Connector.java) décrit une capacité
-complémentaire d’un service actif. Pour interroger l’annuaire depuis un membre de
-stockage sans charger les connecteurs, utilisez les noms et versions des contrats.
+A [`Connector`](src/main/java/io/fginc/legio/spi/Connector.java) describes a capability
+that complements an active service. To query the directory from a storage
+member without loading the connectors, use the names and versions of the contracts.
 
 ```java
 var readers = node.serviceDirectory().targets(
@@ -92,54 +96,54 @@ var readers = node.serviceDirectory().targets(
                new ServiceDirectory.Capability("files", 1)));
 ```
 
-Chaque cible réunit les exigences sur le même processus. Le redémarrage du membre
-invalide sa cible et l’exécuteur vérifie les exigences avant de lancer sa tâche.
-Un connecteur ne reçoit pas d’appels directs. Voir les [contrats fournis](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs).
+Each target meets the requirements in one and the same process. The restart of the member
+invalidates its target, and the executor checks the requirements before it starts its task.
+A connector receives no direct calls. See the [contracts provided](../docs/reference/member-capabilities.md#capabilities-provided-by-connectors).
 
 ## Configuration
 
-`LegioNode.start()` lit les variables d'environnement `LEGIO_*` ; `LegioNode.start(LegioConfig.builder()…build())`
-règle la même chose par code (le cœur ne lit aucune propriété système). Les plus utiles :
+`LegioNode.start()` reads the environment variables `LEGIO_*`; `LegioNode.start(LegioConfig.builder()…build())`
+sets the same things in code (the core reads no system property). The most useful ones:
 
-| Variable | Défaut | Effet |
+| Variable | Default | Effect |
 |---|---|---|
-| `LEGIO_CLUSTER_NAME` | `legio` | Seuls les nœuds de même nom forment un cluster |
-| `LEGIO_PORT` | `5701` | Premier port essayé (+1 si pris) |
-| `LEGIO_SEEDS` | aucune | `hôte[:port]` séparés par des virgules ; désactive le multicast |
-| `LEGIO_BACKUP_COUNT` | `1` | Copies de secours de chaque entrée |
-| `LEGIO_LITE_MEMBER` | `false` | `true` : membre qui ne stocke rien |
-| `LEGIO_DATA_DIR` | `~/.legio/<cluster>/node-<n>` | Dossier de l'identité du nœud |
-| `LEGIO_BIND_ADDRESS` | `127.0.0.1` sans secret ni TLS, sinon `0.0.0.0` | Adresse d'écoute du transport TCP ; sans secret ni TLS, hors boucle locale, le nœud refuse de démarrer sauf `LEGIO_INSECURE=true` |
-| `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Groupe et port de la découverte multicast |
+| `LEGIO_CLUSTER_NAME` | `legio` | Only nodes with the same name form a cluster |
+| `LEGIO_PORT` | `5701` | First port tried (+1 if taken) |
+| `LEGIO_SEEDS` | none | `host[:port]` separated by commas; disables multicast |
+| `LEGIO_BACKUP_COUNT` | `1` | Backup copies of each entry |
+| `LEGIO_LITE_MEMBER` | `false` | `true`: member that stores nothing |
+| `LEGIO_DATA_DIR` | `~/.legio/<cluster>/node-<n>` | Folder of the identity of the node |
+| `LEGIO_BIND_ADDRESS` | `127.0.0.1` without a secret or TLS, otherwise `0.0.0.0` | Listen address of the TCP transport; without a secret or TLS, outside the loopback interface, the node refuses to start except with `LEGIO_INSECURE=true` |
+| `LEGIO_MULTICAST_GROUP`, `LEGIO_MULTICAST_PORT` | `239.255.76.73`, `54327` | Group and port of the multicast discovery |
 
-Le [tableau complet](../docs/reference/configuration.fr.md#configuration) (détection de pannes, fichiers, chiffrement, TLS,
-secret de cluster, versions du protocole…) est dans REFERENCE.md. Les réglages par map
-(`MapConfig`, expiration, taille maximale) et par arborescence (`FileTreeConfig`) se font par code.
+The [complete table](../docs/reference/configuration.md#configuration) (failure detection, files, encryption, TLS,
+cluster secret, protocol versions…) is in REFERENCE.md. The settings per map
+(`MapConfig`, expiration, maximum size) and per tree (`FileTreeConfig`) are made in code.
 
-## Développer le module
+## Develop the module
 
 ```bash
-./gradlew :legio-core:test                        # tests unitaires et de cluster sur vraies sockets
-./gradlew :legio-core:simTest -Dlegio.sim.seeds=50   # 50 graines pour Seeds.check
-./gradlew :legio-core:simTest -Dlegio.sim.firstSeed=20261223001 -Dlegio.sim.seeds=3   # graines 20261223001 à 003
-./gradlew :legio-core:simTest -Dlegio.sim.seed=7     # rejoue la graine 7 avec Seeds.check
-./gradlew :legio-core:moduleSmoke                 # le jar modulaire, utilisé depuis l'extérieur du module
+./gradlew :legio-core:test                        # unit and cluster tests on real sockets
+./gradlew :legio-core:simTest -Dlegio.sim.seeds=50   # 50 seeds for Seeds.check
+./gradlew :legio-core:simTest -Dlegio.sim.firstSeed=20261223001 -Dlegio.sim.seeds=3   # seeds 20261223001 to 003
+./gradlew :legio-core:simTest -Dlegio.sim.seed=7     # replays seed 7 with Seeds.check
+./gradlew :legio-core:moduleSmoke                 # the modular jar, used from outside the module
 ```
 
-`check` lance aussi ces trois tâches ; l'architecture (couches, aucun accès à `io.fginc.legio.internal`
-depuis l'API) est vérifiée par `ArchitectureTest`. Voir [ARCHITECTURE.md](../ARCHITECTURE.md) (§2 couches,
-§10 tests et simulation).
+`check` also runs these three tasks; the architecture (layers, no access to `io.fginc.legio.internal`
+from the API) is checked by `ArchitectureTest`. See [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (§2 layers,
+§10 tests and simulation).
 
-### Lire les résultats de simulation
+### Read the simulation results
 
-En local, `check` exécute `simTest`. Avec `Seeds.check`, il parcourt les graines 1 à 5. Sur GitHub,
-le build des PR et de main n'exécute pas `simTest` : les simulations tournent [à part](../REFERENCE.fr.md#rejouer-une-simulation).
-La campagne complète demande 1 à 1 000 et 1 000 graines nouvelles tirées de la date. Les boucles propres à un
-test (`Seeds.seeds(n)`, `Seeds.seeds(n, plafond)`) suivent les mêmes réglages. Le nombre de tests JUnit n'est pas le
-nombre de graines, car les essais d'un scénario s'exécutent dans la même méthode.
+Locally, `check` runs `simTest`. With `Seeds.check`, it goes through seeds 1 to 5. On GitHub,
+the build of the PRs and of main does not run `simTest`: the simulations run [separately](../docs/REFERENCE.md#rejouer-une-simulation).
+The full campaign requests 1 to 1,000 and 1,000 new seeds drawn from the date. The loops specific to a
+test (`Seeds.seeds(n)`, `Seeds.seeds(n, limit)`) follow the same settings. The number of JUnit tests is not the
+number of seeds, because the trials of a scenario run in the same method.
 
-Ces quatre régressions ont chacune leur propre test dans le rapport de la CI courte. Elles restent
-présentes même si la plage demandée est plus petite. Depuis la racine du dépôt, cette commande les rejoue seules.
+Each of these four regressions has its own test in the report of the short CI. They stay
+present even if the requested range is smaller. From the root of the repository, this command replays them alone.
 
 ```bash
 ./gradlew :legio-core:simTest --rerun \
@@ -149,37 +153,37 @@ présentes même si la plage demandée est plus petite. Depuis la racine du dép
   --tests '*SimulatedForgedMessagesTest.aFollowerCatchesUpBeforeTermRejectionAtSeed66'
 ```
 
-Le deuxième filtre cible la graine 628 et vérifie aussi les valeurs sur chaque membre.
-La graine 110 rejoue les écritures pendant les arrivées et les départs, en complément des tests
-ciblés de transfert de primaire. La graine 153 utilise le placement stable du membre saturé.
+The second filter targets seed 628 and also checks the values on each member.
+Seed 110 replays the writes during arrivals and departures, in addition to the targeted tests
+of primary transfer. Seed 153 uses the stable placement of the saturated member.
 
-Un scénario garde aussi des graines qui ont échoué un jour : `Seeds.plus(496, 687).check(…)`. Elles passent après la plage
-demandée, à chaque `build`, sauf avec `-Dlegio.sim.seed=S`, qui ne rejoue que S. Ajoutez la graine en corrigeant sa cause.
+A scenario also keeps seeds that failed one day: `Seeds.plus(496, 687).check(…)`. They run after the requested
+range, at each `build`, except with `-Dlegio.sim.seed=S`, which replays only S. Add the seed when you fix its cause.
 
-Certaines méthodes choisissent leurs graines directement. Voici les limites à considérer lors de la
-qualification d'une version.
+Some methods choose their seeds directly. Here are the limits to consider when you
+qualify a version.
 
-| Famille | Essais particuliers |
+| Family | Particular trials |
 | --- | --- |
-| `MigrationSimulationTest` | Arrivée avec de grandes partitions limitée à cinq graines (à partir de la première demandée). Transferts de 1 000 Mio et de 200 Mio sur la graine 1. |
-| `ConflictResolverSimulationTest` | Convergence sur 200 graines par défaut, nombre configurable. Contre-exemples et comparaisons sur 10, 3 ou 5 graines fixes. |
-| `PersistenceSimulationTest`, `WriteBehindSimulationTest` | Boucles fixes de 1 à 10. Également 82 à 84 pour le write-behind. |
-| `MapBatchSimulationTest`, `MessageLimitSimulationTest`, `MapEventLossSimulationTest` | Boucles fixes de 1 à 3 ou de 1 à 5. |
-| `AntiEntropySimulationTest`, `ExpirySweepSimulationTest`, `StorageCountersSimulationTest` | Séries de trois graines fixes. |
+| `MigrationSimulationTest` | Arrival with large partitions limited to five seeds (from the first one requested). Transfers of 1,000 MiB and 200 MiB on seed 1. |
+| `ConflictResolverSimulationTest` | Convergence on 200 seeds by default, configurable number. Counterexamples and comparisons on 10, 3 or 5 fixed seeds. |
+| `PersistenceSimulationTest`, `WriteBehindSimulationTest` | Fixed loops from 1 to 10. Also 82 to 84 for write-behind. |
+| `MapBatchSimulationTest`, `MessageLimitSimulationTest`, `MapEventLossSimulationTest` | Fixed loops from 1 to 3 or from 1 to 5. |
+| `AntiEntropySimulationTest`, `ExpirySweepSimulationTest`, `StorageCountersSimulationTest` | Series of three fixed seeds. |
 
-Les appels à graine fixe de `Seeds.runOne` et de `Simulation.builder` gardent leur graine,
-même avec `-Dlegio.sim.seed=S`. Utilisez `--tests` pour isoler la méthode voulue.
+The fixed-seed calls of `Seeds.runOne` and `Simulation.builder` keep their seed,
+even with `-Dlegio.sim.seed=S`. Use `--tests` to isolate the method you want.
 
-### Contrat des stores
+### Contract of the stores
 
-Les « test fixtures » du module (`testFixtures(project(":legio-core"))`)
-contiennent `io.fginc.legio.testing.PartitionStoreContract` : étendez-le et créez votre store dans
-`create(int)` pour vérifier un `PartitionStore` (lectures, marques de suppression, parcours,
-comptes, échantillons, accès, 20 graines d'opérations aléatoires comparées à une `Map`). Le store
-du tas, le journal des maps persistantes et `legio-offheap` le passent.
+The test fixtures of the module (`testFixtures(project(":legio-core"))`)
+contain `io.fginc.legio.testing.PartitionStoreContract`: extend it and create your store in
+`create(int)` to check a `PartitionStore` (reads, tombstones, traversals,
+counts, samples, accesses, 20 seeds of random operations compared with a `Map`). The heap
+store, the journal of the persistent maps and `legio-offheap` pass it.
 
-## Voir aussi
+## See also
 
-[README racine](../README.md) · [ARCHITECTURE.md](../ARCHITECTURE.md) · démos de
-[`legio-examples`](../legio-examples/README.md) : `map`, `entry-processor`, `files`, `compute`, `queue`,
-`redundancy`, `split-heal`… (une par fonction).
+[Root README](../README.md) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) · demos of
+[`legio-examples`](../legio-examples/README.md): `map`, `entry-processor`, `files`, `compute`, `queue`,
+`redundancy`, `split-heal`… (one per feature).

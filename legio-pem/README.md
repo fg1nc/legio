@@ -1,24 +1,28 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-pem
 
-Ce module décode les certificats, les clés privées et les autorités au format PEM.
-Le serveur et la console l’incluent déjà. Pour une application embarquée, ajoutez
-le JAR de la même version que `io.fginc.legio:legio` au moment de l’exécution.
+[Français](README.fr.md)
+
+This module decodes certificates, private keys and authorities in PEM format.
+The server and the console already include it. For an embedded application, add
+the JAR of the same version as `io.fginc.legio:legio` at runtime.
 
 ```kotlin
 runtimeOnly("io.fginc.legio:legio-pem:$version")
 ```
 
-Pour le mTLS entre membres, fournissez les trois chemins à
-`TlsConfig.builder().pem(certificat, clé, autorités)` ou définissez
-`LEGIO_TLS_CERTIFICATE`, `LEGIO_TLS_PRIVATE_KEY` et `LEGIO_TLS_CA`.
-Un certificat réservé au serveur HTTPS peut omettre les autorités.
-Les magasins PKCS12 seuls fonctionnent sans ce module.
+For mTLS between members, give the three paths to
+`TlsConfig.builder().pem(certificate, key, authorities)` or set
+`LEGIO_TLS_CERTIFICATE`, `LEGIO_TLS_PRIVATE_KEY` and `LEGIO_TLS_CA`.
+A certificate used only for the HTTPS server can omit the authorities.
+PKCS12 keystores alone work without this module.
 
-Le membre exige un fournisseur `PemProvider` unique. Il lui remet les octets
-d’une lecture stable des fichiers et vérifie que la clé correspond au certificat.
-Un échec initial bloque le démarrage. Lors d’un
-[renouvellement](../docs/reference/security.fr.md#renouveler-les-certificats), un remplacement
-invalide laisse en service le dernier certificat accepté.
+The member requires a single `PemProvider` provider. It hands it the bytes
+of a stable read of the files and checks that the key matches the certificate.
+An initial failure blocks the startup. During a
+[renewal](../docs/reference/security.md#renew-the-certificates), an invalid
+replacement leaves the last accepted certificate in service.
 
 ```sh
 ./gradlew :legio-pem:check :legio-core:test --tests '*TlsPemTest' --tests '*TlsReloadTest' :legio-server:test --tests '*HttpsReloadTest'

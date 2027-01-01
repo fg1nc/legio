@@ -1,16 +1,20 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-dataset-jdbc
 
-Source et destination JDBC des datasets de Legio (module JPMS `io.fginc.legio.dataset.jdbc`).
+[Français](README.fr.md)
 
-Ajoutez ce connecteur et le pilote de la base sur le membre qui soumet le job et
-les [exécuteurs Dataset](../legio-dataset/README.md#placer-une-étape) qui accèdent à la base.
-Le connecteur annonce `dataset.jdbc@1` quand le service Dataset est actif.
-Le moteur vérifie ce contrat. Le chargement du pilote et la connexion à la base
-sont vérifiés lors de l’accès JDBC.
+JDBC source and destination of Legio datasets (JPMS module `io.fginc.legio.dataset.jdbc`).
 
-Ajoutez [`legio-dataset-client`](../legio-dataset-client/README.md) pour
-soumettre depuis un membre sans moteur. Le connecteur seul n’installe pas
-`legio-dataset`. Installez ce moteur explicitement sur les exécuteurs.
+Add this connector and the driver of the database to the member that submits the job and to
+the [Dataset executors](../legio-dataset/README.md#place-a-stage) that access the database.
+The connector announces `dataset.jdbc@1` when the Dataset service is active.
+The engine checks this contract. The loading of the driver and the connection to the database
+are checked when the job accesses the database.
+
+Add [`legio-dataset-client`](../legio-dataset-client/README.md) to
+submit from a member without an engine. The connector alone does not install
+`legio-dataset`. Install this engine explicitly on the executors.
 
 ```java
 JdbcConnector db = JdbcConnector.url("jdbc:postgresql://db/ventes", "legio", "DB_PASSWORD");
@@ -20,44 +24,45 @@ Dataset<Row> orders = Datasets.on(legio)
 orders.write(JdbcSink.into(db, "big_orders"));
 ```
 
-- **Connexion.** Le `JdbcConnector` voyage avec le job : chaque membre ouvre ses connexions. Préférez
-  un mot de passe lu sur le membre (`url(url, user, variable)` lit une variable d'environnement).
-- **Lecture.** `table(db, nom)` ou `query(db, sql)` ; `partitionedBy(colonne, min, max, n)` découpe en
-  `n` plages (la première prend aussi les `NULL`, les bornes extrêmes sont ouvertes). Les dates SQL arrivent en
-  `java.time`, telles qu'elles sont dans la base : `0001-01-01` reste `0001-01-01`. Un ancien pilote qui ne sait pas
-  donner un `LocalDate` peut décaler de quelques jours une date d'avant 1901 : le journal du membre le signale.
-- **Annulation.** Annuler le job arrête aussi la requête en cours dans la base, puis ferme la connexion.
-- **Colonnes.** `JdbcSource.table(db, "orders").columns("id", "amount")` ne demande que ces colonnes à la base, plus
-  celles qu’un filtre doit retester. Le nom exact est cherché d’abord, sinon sans tenir compte de la casse.
-- **Filtres.** La base reçoit un `WHERE` avec paramètres et des noms entre guillemets. `explain()` montre ce qui est
-  poussé. Les lignes sont celles que garde `Filter`, même si la base compare autrement :
+- **Connection.** The `JdbcConnector` travels with the job: each member opens its own connections. Prefer
+  a password read on the member (`url(url, user, variable)` reads an environment variable).
+- **Reading.** `table(db, name)` or `query(db, sql)`; `partitionedBy(column, min, max, n)` splits into
+  `n` ranges (the first one also takes the `NULL` values, the outer bounds are open). SQL dates arrive as
+  `java.time`, just as they are in the database: `0001-01-01` stays `0001-01-01`. An old driver that cannot
+  give a `LocalDate` can shift a date before 1901 by a few days: the log of the member reports it.
+- **Cancellation.** Canceling the job also stops the query running in the database, then closes the connection.
+- **Columns.** `JdbcSource.table(db, "orders").columns("id", "amount")` asks the database only for these columns, plus
+  those that a filter must test again. The exact name is looked for first, otherwise without regard to case.
+- **Filters.** The database receives a `WHERE` with parameters and quoted names. `explain()` shows what is
+  pushed down. The rows are those that `Filter` keeps, even if the database compares in another way:
 
-  | Comparaison | Ce que reçoit la base |
-  |---|---|
-  | Entier, décimal | la même |
-  | `DOUBLE` | une condition qui garde aussi `NaN` et les deux zéros |
-  | Texte `=` | la même, puis le membre écarte les textes que la collation confond |
-  | Texte `<>`, `<`, `<=`, `>`, `>=` | rien : l’ordre dépend de la collation |
-  | Date | des jours entiers, entre 1583 et 9999 |
-  | Booléen | la même |
-  | `IS NULL`, `IS NOT NULL` | la même, sauf `IS NULL` sur une date MySQL ou MariaDB |
-  | `REAL`, type énuméré de PostgreSQL | rien |
-  | Heure, horodatage, valeur d’un autre genre que la colonne | la même, et la base décide seule |
+    | Comparison | What the database receives |
+    |---|---|
+    | Integer, decimal | the same |
+    | `DOUBLE` | a condition that also keeps `NaN` and both zeros |
+    | Text `=` | the same, then the member excludes the texts that the collation confuses |
+    | Text `<>`, `<`, `<=`, `>`, `>=` | nothing: the order depends on the collation |
+    | Date | whole days, between 1583 and 9999 |
+    | Boolean | the same |
+    | `IS NULL`, `IS NOT NULL` | the same, except `IS NULL` on a MySQL or MariaDB date |
+    | `REAL`, PostgreSQL enumerated type | nothing |
+    | Time, timestamp, value of another kind than the column | the same, and the database decides alone |
 
-  Dès qu’une colonne ou un filtre est demandé, chaque partition commence par une requête sans ligne
-  (`SELECT * … WHERE 1 = 0`) qui donne les types.
-- **Écriture.** Une transaction par partition : une ligne marqueur `(write_id, part)` dans la table de
-  suivi (`legio_commits` par défaut, créée si besoin) puis les lignes, par lots de 1 000. Une seconde
-  tentative de la même partition annule sa transaction en cas de violation de contrainte.
-  Elle ne peut conclure au succès qu’après avoir retrouvé le marqueur exact. Si la réponse au
-  commit se perd, la reprise avec le même couple `(write_id, part)` ne réinsère aucune ligne.
-  Un nouvel appel à `write(sink)` crée un autre identifiant et peut donc ajouter les mêmes lignes.
-- **Export relancé.** `orders.write("commandes-2026-03-31", JdbcSink.into(db, "big_orders"))` se relance avec le même
-  identifiant après un arrêt : seules les partitions sans marqueur sont insérées. Les lignes apparaissent partition par partition.
-  L'export est complet quand `write` rend la main. La table de suivi reçoit une ligne de plus par export, `part` négatif
-  et `row_count` à 0, qui permet de refuser le même identifiant avec une autre table ou un autre nombre de partitions.
-  Pour ne compter que les partitions, filtrez sur `part >= 0`.
-  [Garantie exacte](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt).
-- **Limites.** Les marqueurs restent dans la table de suivi (à purger par l'application, une fois que
-  l'export ne sera plus relancé). Une valeur
-  `null` est liée par `setObject(i, null)`, que certains pilotes refusent.
+    As soon as a column or a filter is requested, each partition starts with a query that returns no row
+    (`SELECT * … WHERE 1 = 0`) and gives the types.
+
+- **Writing.** One transaction per partition: a marker row `(write_id, part)` in the tracking
+  table (`legio_commits` by default, created if needed), then the rows, in batches of 1,000. A second
+  attempt of the same partition rolls back its transaction on a constraint violation.
+  It can conclude that it succeeded only after it has found the exact marker. If the response to the
+  commit is lost, the recovery with the same pair `(write_id, part)` inserts no row again.
+  A new call to `write(sink)` creates another identifier and can therefore add the same rows.
+- **Export run again.** `orders.write("orders-2026-03-31", JdbcSink.into(db, "big_orders"))` can be run again with the same
+  id after a stop: only the partitions without a marker are inserted. The rows appear partition by partition.
+  The export is complete when `write` returns. The tracking table receives one more row per export, with a negative `part`
+  and a `row_count` of 0, which makes it possible to refuse the same id with another table or another number of partitions.
+  To count only the partitions, filter on `part >= 0`.
+  [Exact guarantee](../docs/reference/datasets.md#run-an-export-again-after-a-stop).
+- **Limits.** The markers stay in the tracking table (the application must purge them, once the
+  export will not be run again). A `null`
+  value is bound by `setObject(i, null)`, which some drivers refuse.

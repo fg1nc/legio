@@ -1,79 +1,83 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-workflow-yaml
 
-Ce module lit un workflow décrit dans un fichier YAML, sans code Java. Le fichier enchaîne des étapes toutes faites :
-lire du CSV, du Parquet, une base ou une map, préparer les colonnes, contrôler, filtrer, croiser, totaliser, écrire. Le
-cluster mène ensuite le workflow comme un autre, avec les mêmes reprises.
+[Français](README.fr.md)
 
-Pour l’essayer pas à pas, voir [Décrire un workflow dans un fichier](../docs/guides/workflow-files.fr.md). Le format est
-en première version et peut encore changer.
+This module reads a workflow described in a YAML file, without Java code. The file chains ready-made steps:
+read CSV, Parquet, a database or a map, prepare the columns, check, filter, join, add up, write. The
+cluster then runs the workflow like any other, with the same recovery.
 
-## Installer
+To try it step by step, see [Describe a workflow in a file](../docs/guides/workflow-files.md). This is the
+first version of the format, and it can still change.
 
-Ajoutez `io.fginc.legio:legio-workflow-yaml` à la même version que Legio, sur le membre qui soumet et sur tous ceux qui
-calculent. Un `legio-server` le contient déjà. Il apporte [`legio-workflow`](../legio-workflow/README.md), `legio-dataset-csv`, `legio-dataset-parquet`,
-`legio-dataset-jdbc` et SnakeYAML Engine (300 Ko, sans autre dépendance). Les membres se configurent comme pour [tout
-workflow](../legio-workflow/README.md#exécuter-un-workflow).
+## Install
 
-Donnez à chaque membre le répertoire des fichiers :
+Add `io.fginc.legio:legio-workflow-yaml` at the same version as Legio, on the member that submits and on all those
+that compute. A `legio-server` already contains it. It brings in [`legio-workflow`](../legio-workflow/README.md),
+`legio-dataset-csv`, `legio-dataset-parquet`, `legio-dataset-jdbc` and SnakeYAML Engine (300 KB, without any other
+dependency). Configure the members as for [any workflow](../legio-workflow/README.md#run-a-workflow).
 
-| Réglage | Valeur |
+Give each member the directory of the files:
+
+| Setting | Value |
 | --- | --- |
-| Variable `LEGIO_WORKFLOW_FILES` | Un répertoire partagé, avec les mêmes fichiers pour tous les membres, ou une URI `legio:` |
-| Propriété système `legio.workflow.files` | La même chose. Elle passe avant la variable |
+| Variable `LEGIO_WORKFLOW_FILES` | A shared directory, with the same files for all the members, or a `legio:` URI |
+| System property `legio.workflow.files` | The same thing. It takes precedence over the variable |
 
-Un fichier ne peut ni lire ni écrire hors de ce répertoire : les chemins absolus, `..` et les liens qui en sortent sont
-refusés.
+A file can neither read nor write outside this directory: absolute paths, `..` and links that lead out of it are
+refused.
 
-### Donner accès à une base
+### Give access to a database
 
-Un fichier nomme une base, comme `ventes`. Il ne contient jamais d’adresse ni de mot de passe. Chaque membre les reçoit
-par son environnement, avec le pilote JDBC de la base dans ses bibliothèques :
+A file names a database, such as `ventes`. It never contains an address or a password. Each member receives them
+through its environment, with the JDBC driver of the database in its libraries:
 
-| Variable | Valeur |
+| Variable | Value |
 | --- | --- |
-| `LEGIO_WORKFLOW_DATABASE_VENTES_URL` | L’URL JDBC, sans mot de passe. Donnez-lui un délai de connexion |
-| `LEGIO_WORKFLOW_DATABASE_VENTES_USER` | Facultatif. Le compte |
-| `LEGIO_WORKFLOW_DATABASE_VENTES_PASSWORD` | Facultatif. Son mot de passe |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_URL` | The JDBC URL, without a password. Give it a connection timeout |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_USER` | Optional. The account |
+| `LEGIO_WORKFLOW_DATABASE_VENTES_PASSWORD` | Optional. Its password |
 
-Les propriétés système `legio.workflow.database.ventes.url` et `….user` passent avant les variables. Un nom a 1 à 40
-minuscules, chiffres ou `_`, et commence par une lettre.
+The system properties `legio.workflow.database.ventes.url` and `….user` take precedence over the variables. A name
+has 1 to 40 lowercase letters, digits or `_`, and starts with a letter.
 
-**Qui soumet un fichier peut lire et remplir toutes les tables ouvertes à ce compte.** Prenez un compte limité aux
-tables utiles.
+**Whoever submits a file can read and fill all the tables open to this account.** Use an account limited to the
+tables you need.
 
-### Protéger les maps
+### Protect the maps
 
-**Qui soumet un fichier peut lire et modifier toutes les maps de l’application**, sauf les maps chiffrées, que les
-membres ne peuvent ni lire ni remplir. Les maps internes de Legio et celles des objets figés sont refusées.
+**Whoever submits a file can read and modify all the maps of the application**, except the encrypted maps, which the
+members can neither read nor fill. The internal maps of Legio and those of the frozen objects are refused.
 
-## Vérifier et soumettre
+## Check and submit
 
 ```java
 var file = WorkflowFile.read(Path.of("ventes.yaml"));
-file.check(Map.of("day", "2026-12-31"));      // sans cluster
+file.check(Map.of("day", "2026-12-31"));      // without a cluster
 
 var workflow = file.workflow(DurableBatches.on(node, "objects"), Map.of("day", "2026-12-31"));
 Workflows.on(node, "objects").submit(workflow);
 ```
 
-`check` contrôle les étapes, leurs réglages, les colonnes, les formules et les valeurs. Une `WorkflowFileException`
-donne en une fois tout ce qui est à corriger, par `problems()` : la ligne, l’étape et la cause. Une étape qui lit une
-étape fausse n’est pas contrôlée.
+`check` verifies the steps, their settings, the columns, the formulas and the values. A `WorkflowFileException`
+gives everything there is to correct at once, through `problems()`: the line, the step and the cause. A step that
+reads a wrong step is not checked.
 
 ```
 line 20, step 'grosses': in 'montnat > ${seuil}', unknown column 'montnat': did you mean 'montant'?
 ```
 
-Le même fichier avec les mêmes valeurs donne le même workflow, quel que soit le membre qui le soumet.
+The same file with the same values gives the same workflow, whichever member submits it.
 
-`workflow` copie aussi les maps lues par le fichier. Une map vide, inconnue, chiffrée ou modifiée pendant la copie donne
-une `WorkflowFileException`.
+`workflow` also copies the maps that the file reads. A map that is empty, unknown, encrypted or modified during the
+copy gives a `WorkflowFileException`.
 
-### Par la ligne de commande et par HTTP
+### From the command line and over HTTP
 
-Un `legio-server` reçoit aussi un fichier de l’extérieur. Il lui faut `LEGIO_CP_VOTERS`, `LEGIO_WORKFLOW_FILES` et des
-maps `durable-objects*` persistantes, comme pour un [lot durable](../legio-batch/README.md#lancer-sans-application-java).
-Le [guide](../docs/guides/workflow-files.fr.md#7-le-lancer-sur-votre-cluster) donne un exemple complet.
+A `legio-server` also receives a file from outside. It needs `LEGIO_CP_VOTERS`, `LEGIO_WORKFLOW_FILES` and
+persistent `durable-objects*` maps, as for a [durable batch](../legio-batch/README.md#run-without-a-java-application).
+The [guide](../docs/guides/workflow-files.md#7-run-it-on-your-cluster) gives a complete example.
 
 | CLI | HTTP |
 | --- | --- |
@@ -86,321 +90,321 @@ curl -H "Authorization: Bearer $LEGIO_TOKEN" "$LEGIO_SERVER/workflows/submit" \
   --data-urlencode file@ventes.yaml --data-urlencode param.day=2026-12-31
 ```
 
-Le formulaire contient le texte du fichier dans `file` et un `param.<nom>` par valeur, 1 Mio au plus. Ajoutez
-`?format=text` pour une réponse à lire plutôt que du JSON.
+The form contains the text of the file in `file` and one `param.<name>` per value, 1 MiB at most. Add
+`?format=text` to get a response to read rather than JSON.
 
-| Réponse | Cause |
+| Response | Cause |
 | --- | --- |
-| 400 | Le fichier ou une valeur est à corriger : `problems` donne la ligne, l’étape et le message de chaque faute |
-| 403 | Ni jeton opérateur, ni [droit `workflow`](../docs/reference/security.fr.md#sécurité) |
-| 404 | `status` : aucun workflow de cet identifiant |
-| 409 | L’identifiant désigne déjà un autre workflow. Changez un paramètre qui entre dans `workflow` |
-| 503 | Votant absent, map non persistante ou réglage manquant, nommé dans la réponse |
-| 504 | Issue inconnue. Renvoyez la même demande |
+| 400 | The file or a value must be corrected: `problems` gives the line, the step and the message of each mistake |
+| 403 | Neither the operator token nor the [`workflow` right](../docs/reference/security.md#security) |
+| 404 | `status`: no workflow has this identifier |
+| 409 | The identifier already refers to another workflow. Change a parameter that is part of `workflow` |
+| 503 | Voter absent, map not persistent or setting missing, named in the response |
+| 504 | Unknown outcome. Send the same request again |
 
-`check` ne regarde ni les fichiers, ni les bases, ni les maps. Un fichier de données absent apparaît à l’exécution, dans
-`status`. Une map impossible à copier est refusée par `submit`, avec un code 400.
+`check` does not look at the files, the databases or the maps. A missing data file shows up during the run, in
+`status`. A map that cannot be copied is refused by `submit`, with a code 400.
 
-## Le fichier
+## The file
 
-| Clé | Contenu |
+| Key | Content |
 | --- | --- |
 | `format` | `1` |
-| `workflow` | L’identifiant de l’exécution : 1 à 100 lettres sans accent, chiffres, `_` ou `-` |
-| `parameters` | Facultatif. `nom: type`, ou `nom: { type: …, default: … }` |
-| `steps` | Les étapes, par nom : 1 à 64 lettres sans accent, chiffres, `_` ou `-`. L’ordre n’a pas d’importance |
+| `workflow` | The identifier of the run: 1 to 100 unaccented letters, digits, `_` or `-` |
+| `parameters` | Optional. `name: type`, or `name: { type: …, default: … }` |
+| `steps` | The steps, by name: 1 to 64 unaccented letters, digits, `_` or `-`. The order does not matter |
 
-`${nom}` reprend la valeur d’un paramètre dans l’identifiant, dans un chemin et dans une liste. Dans une formule, il
-garde son type : une valeur ne peut pas changer la formule qui l’entoure.
+`${name}` inserts the value of a parameter in the identifier, in a path and in a list. In a formula, it
+keeps its type: a value cannot change the formula around it.
 
-Les types sont `string`, `long` (ou `int`, le même type sur 64 bits), `double`, `decimal`, `boolean` et `date`
-(`2026-12-31`). Une valeur peut toujours être nulle.
+The types are `string`, `long` (or `int`, the same 64-bit type), `double`, `decimal`, `boolean` and `date`
+(`2026-12-31`). A value can always be null.
 
-Chaque étape a un `type`. Toutes sauf les lecteurs ont un `from`, le nom de l’étape lue. `Join`, `Lookup` et `Union` en
-lisent plusieurs. Une clé inconnue, une clé
-donnée deux fois, un alias YAML et une étape dont personne n’utilise les lignes sont refusés. Un fichier JSON de même
-structure est accepté.
+Each step has a `type`. All of them except the readers have a `from`, the name of the step they read. `Join`,
+`Lookup` and `Union` read several. An unknown key, a key given twice, a YAML alias and a step whose rows nobody uses
+are refused. A JSON file with the same structure is accepted.
 
 ### CsvReader
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `path` | Un fichier, ou un répertoire dont tous les `.csv` sont lus |
-| `columns` | Les colonnes à lire et leur type. Les autres sont ignorées |
-| `delimiter` | `,` par défaut |
-| `header` | `true` par défaut. Avec `false`, `columns` donne toutes les colonnes du fichier, dans l’ordre |
-| `multiline` | `false` par défaut. Mettez `true` si un champ entre guillemets contient un retour à la ligne |
+| `path` | A file, or a directory in which all the `.csv` files are read |
+| `columns` | The columns to read and their type. The others are ignored |
+| `delimiter` | `,` by default |
+| `header` | `true` by default. With `false`, `columns` gives all the columns of the file, in order |
+| `multiline` | `false` by default. Set it to `true` if a quoted field contains a line break |
 
-Un fichier de plus de 64 Mio est lu en plusieurs parts par plusieurs membres. Avec `multiline: true`, un seul membre lit
-chaque fichier. Sans ce réglage, un retour à la ligne dans un champ fait échouer l’étape, quelle que soit la taille du
-fichier.
+A file larger than 64 MiB is read in several parts by several members. With `multiline: true`, a single member reads
+each file. Without this setting, a line break in a field makes the step fail, whatever the size of the
+file.
 
-Un champ vide est nul. Une valeur qui n’a pas le bon type fait échouer l’étape, avec le fichier et la ligne.
+An empty field is null. A value that does not have the right type makes the step fail, with the file and the line.
 
 ### ParquetReader
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `path` | Un fichier, ou un répertoire dont tous les `.parquet` sont lus |
-| `columns` | Les colonnes à lire et leur type. Les autres ne sont pas lues du fichier |
+| `path` | A file, or a directory in which all the `.parquet` files are read |
+| `columns` | The columns to read and their type. The others are not read from the file |
 
-Le type donné doit être celui du fichier : `long` pour un entier, `double` pour un nombre à virgule flottante. Un entier
-se lit aussi en `decimal`. Pour un autre type, ajoutez un `Cast`.
+The type you give must be the type in the file: `long` for an integer, `double` for a floating-point number. An integer
+can also be read as `decimal`. For another type, add a `Cast`.
 
-Les heures, les horodatages, les entiers non signés, les octets, les listes et les structures ne se lisent pas encore :
-l’étape échoue et nomme la colonne.
+Times, timestamps, unsigned integers, bytes, lists and structures cannot be read yet:
+the step fails and names the column.
 
 ### JdbcReader
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `database` | Le nom de la [base](#donner-accès-à-une-base) |
-| `table` | Une table ou une vue, avec son schéma si besoin : `compta.commandes` |
-| `columns` | Les colonnes à lire et leur type. Les autres ne sont pas demandées à la base |
-| `ranges` | Facultatif. Partage la lecture entre plusieurs tâches |
+| `database` | The name of the [database](#give-access-to-a-database) |
+| `table` | A table or a view, with its schema if needed: `compta.commandes` |
+| `columns` | The columns to read and their type. The others are not requested from the database |
+| `ranges` | Optional. Shares the read between several tasks |
 
-`ranges: { column: id, from: 0, to: 1000000, parts: 16 }` coupe les valeurs d’une colonne de nombres entiers en 16 parts
-lues en même temps. Les lignes hors de ces bornes sont lues aussi.
+`ranges: { column: id, from: 0, to: 1000000, parts: 16 }` cuts the values of an integer column into 16 parts
+read at the same time. Rows outside these bounds are read too.
 
-Un nombre entier se lit en `long` ou en `decimal`, un `NUMERIC` en `decimal`, ou en `long` s’il n’a rien après la
-virgule. Les heures et les horodatages ne se lisent pas encore. Pour choisir des lignes dans la base, créez une vue : un
-`RowFilter` s’applique après la lecture.
+An integer is read as `long` or `decimal`, a `NUMERIC` as `decimal`, or as `long` if it has nothing after the
+decimal point. Times and timestamps cannot be read yet. To select rows in the database, create a view: a
+`RowFilter` applies after the read.
 
-Si la base ne répond pas pendant la lecture, l’étape échoue.
+If the database does not answer during the read, the step fails.
 
 ### MapReader
 
-Lit les valeurs d’une map du cluster. Ces valeurs sont des `Row`, comme pour [`legio-sql`](../legio-sql/README.md).
+Reads the values of a map of the cluster. These values are `Row` objects, as for
+[`legio-sql`](../legio-sql/README.md).
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `map` | Le nom de la map |
-| `columns` | Les colonnes à lire et leur type. Les autres sont ignorées |
+| `map` | The name of the map |
+| `columns` | The columns to read and their type. The others are ignored |
 
-La clé n’est pas une colonne : mettez-la aussi dans la ligne si vous en avez besoin. Un nombre entier se lit en `long`
-ou en `decimal`. Une valeur d’un autre type, ou une ligne sans la colonne, fait échouer l’étape.
+The key is not a column: put it in the row too if you need it. An integer is read as `long`
+or `decimal`. A value of another type, or a row without the column, makes the step fail.
 
-La map est copiée à la soumission : arrêtez de la modifier pendant ce temps. Le workflow lit cette copie jusqu’au bout,
-même si la map change ensuite. **La copie est faite une seule fois par identifiant de workflow.** Pour lire la map à
-nouveau, changez l’identifiant, par exemple avec un paramètre : `workflow: stock-${version}`.
+The map is copied at submission: stop modifying it during that time. The workflow reads this copy to the end,
+even if the map changes afterwards. **The copy is made only once per workflow identifier.** To read the map
+again, change the identifier, for example with a parameter: `workflow: stock-${version}`.
 
 ### RowFilter
 
-`filter` est une condition. L’étape a deux sorties, à nommer dans `from` : `grosses.filter_on` donne les lignes où la
-condition est vraie, `grosses.filter_off` toutes les autres, y compris celles où une valeur nulle empêche de répondre.
+`filter` is a condition. The step has two outputs, to be named in `from`: `grosses.filter_on` gives the rows where the
+condition is true, `grosses.filter_off` gives all the others, including those where a null value prevents an answer.
 
-### Select, Drop et Rename
+### Select, Drop and Rename
 
-| Étape | Réglage | Sens |
+| Step | Setting | Meaning |
 | --- | --- | --- |
-| `Select` | `columns: [ville, montant]` | Ne garde que ces colonnes, dans cet ordre |
-| `Drop` | `columns: [note]` | Retire ces colonnes |
-| `Rename` | `renames: { ville: commune }` | L’ancien nom, puis le nouveau. Deux colonnes peuvent échanger leurs noms |
+| `Select` | `columns: [ville, montant]` | Keeps only these columns, in this order |
+| `Drop` | `columns: [note]` | Removes these columns |
+| `Rename` | `renames: { ville: commune }` | The old name, then the new one. Two columns can swap their names |
 
 ### Apply
 
-`columns` donne une [formule](#formules) par colonne calculée : `columns: { ttc: montant * 1.2 }`. Un nom qui existe déjà
-remplace la colonne, à la même place. Les nouvelles colonnes viennent à la fin.
+`columns` gives one [formula](#formulas) per computed column: `columns: { ttc: montant * 1.2 }`. A name that already
+exists replaces the column, in the same place. New columns come at the end.
 
-Une formule voit les colonnes lues, pas celles que la même étape calcule. Pour réutiliser `ttc`, ajoutez un second
+A formula sees the columns read, not those that the same step computes. To reuse `ttc`, add a second
 `Apply`.
 
 ### Cast
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `columns` | Le nouveau type de chaque colonne : `{ quantite: int }` |
-| `nullOnFail` | `false` par défaut : une valeur impossible à convertir fait échouer l’étape. Avec `true`, elle devient nulle |
+| `columns` | The new type of each column: `{ quantite: int }` |
+| `nullOnFail` | `false` by default: a value that cannot be converted makes the step fail. With `true`, it becomes null |
 
-Tout se convertit en texte, un texte se lit comme dans un CSV, et les nombres se convertissent entre eux. Un nombre
-n’est jamais arrondi pour devenir un `long` : 2.5 est refusé. Un `double` garde la valeur la plus proche.
+Everything converts to text, a text is read as in a CSV, and numbers convert to one another. A number
+is never rounded to become a `long`: 2.5 is refused. A `double` keeps the nearest value.
 
 ### Fill
 
-`columns` donne la valeur qui remplace les nulles : `columns: { ville: inconnue, montant: 0 }`. C’est une constante ou un
-paramètre, du type de la colonne.
+`columns` gives the value that replaces the nulls: `columns: { ville: unknown, montant: 0 }`. It is a constant or a
+parameter, of the type of the column.
 
 ### Distinct
 
-Garde une seule fois les lignes identiques. Avec `keyColumns: [ville]`, il reste une ligne par ville : la plus petite,
-en comparant les colonnes de gauche à droite, une valeur nulle en dernier. Le résultat est donc le même à chaque
-exécution. Deux nombres égaux, comme 1.5 et 1.50, comptent pour un seul.
+Keeps identical rows only once. With `keyColumns: [ville]`, one row per city remains: the smallest,
+comparing the columns from left to right, with a null value last. The result is therefore the same at each
+run. Two equal numbers, such as 1.5 and 1.50, count as one.
 
 ### Check
 
-Contrôle les lignes, puis les donne sans les changer. Si une règle n’est pas respectée, l’étape échoue et le workflow
-s’arrête. L’erreur dit laquelle, avec un exemple.
+Checks the rows, then passes them on unchanged. If a rule is broken, the step fails and the workflow
+stops. The error says which rule, with an example.
 
-| Réglage | Règle |
+| Setting | Rule |
 | --- | --- |
-| `notNull` | Ces colonnes ont toujours une valeur : `[ville, montant]` |
-| `unique` | Ces colonnes, prises ensemble, n’ont jamais deux fois les mêmes valeurs : `[id]` |
-| `condition` | Une [formule](#formules) vraie pour chaque ligne : `montant >= 0` |
-| `rows` | Le nombre de lignes : `{ least: 1, most: 100000 }`. Une seule des deux bornes suffit |
+| `notNull` | These columns always have a value: `[ville, montant]` |
+| `unique` | These columns, taken together, never have the same values twice: `[id]` |
+| `condition` | A [formula](#formulas) that is true for each row: `montant >= 0` |
+| `rows` | The number of rows: `{ least: 1, most: 100000 }`. One of the two bounds is enough |
 
-Donnez au moins une règle. Une `condition` à laquelle une valeur nulle empêche de répondre n’est pas vraie : écrivez
-`montant >= 0 or montant is null` pour l’accepter. Pour `unique`, deux valeurs nulles sont égales, comme 1.5 et 1.50.
+Give at least one rule. A `condition` that a null value prevents from being answered is not true: write
+`montant >= 0 or montant is null` to accept it. For `unique`, two null values are equal, as are 1.5 and 1.50.
 
-Les étapes qui lisent un `Check` commencent quand il a réussi : elles n’écrivent donc rien de faux. Celles qui lisent
-directement l’étape d’avant ne l’attendent pas. Les lignes contrôlées sont gardées sur disque pendant le workflow.
+The steps that read a `Check` start when it has succeeded: so they write nothing wrong. Those that read
+the step before it directly do not wait for it. The checked rows are kept on disk during the workflow.
 
-L’erreur, avec les valeurs de la ligne donnée en exemple, reste dans l’état du workflow. Pour écarter des lignes sans
-tout arrêter, prenez `RowFilter`.
+The error, with the values of the example row, stays in the state of the workflow. To leave rows out without
+stopping everything, use `RowFilter`.
 
 ### Aggregate
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `groupBy` | Les colonnes qui forment un groupe, au moins une. Les valeurs nulles font un groupe |
-| `agg` | Une ligne par colonne calculée : `montant: sum`, ou `total: { column: montant, aggregate: sum }` pour choisir son nom |
+| `groupBy` | The columns that form a group, at least one. Null values make a group |
+| `agg` | One line per computed column: `montant: sum`, or `total: { column: montant, aggregate: sum }` to choose its name |
 
-Les calculs sont `sum`, `min`, `max`, `mean` et `count`. Ils ignorent les valeurs nulles. Un groupe sans autre valeur
-donne nul, et 0 pour `count`. La moyenne d’une colonne `decimal` a quatre décimales de plus que ses valeurs.
+The computations are `sum`, `min`, `max`, `mean` and `count`. They ignore null values. A group with no other value
+gives null, and 0 for `count`. The mean of a `decimal` column has four more decimal places than its values.
 
 ### Join
 
-Met côte à côte les lignes de deux étapes qui ont les mêmes valeurs dans les colonnes choisies.
+Puts side by side the rows of two steps that have the same values in the chosen columns.
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `left`, `right` | Les deux étapes à croiser |
-| `keyColumns` | Les colonnes à comparer. Elles ont le même nom et le même type des deux côtés |
-| `joinType` | Les lignes à garder, `inner` par défaut |
+| `left`, `right` | The two steps to join |
+| `keyColumns` | The columns to compare. They have the same name and the same type on both sides |
+| `joinType` | The rows to keep, `inner` by default |
 
-| `joinType` | Lignes gardées |
+| `joinType` | Rows kept |
 | --- | --- |
-| `inner` | Celles qui se correspondent |
-| `left`, `right`, `outer` | Les mêmes, plus celles sans correspondance à gauche, à droite ou des deux côtés |
-| `semi` | Celles de gauche qui ont une correspondance, une seule fois et sans les colonnes de droite |
-| `anti` | Celles de gauche sans correspondance |
+| `inner` | Those that match |
+| `left`, `right`, `outer` | The same ones, plus those without a match on the left, on the right or on both sides |
+| `semi` | Those on the left that have a match, only once and without the columns on the right |
+| `anti` | Those on the left without a match |
 
-Le résultat a les colonnes de gauche, puis celles de droite sans les `keyColumns`. Si une clé vient trois fois à droite,
-la ligne de gauche sort trois fois. Une valeur nulle ne correspond à rien, pas même à une autre valeur nulle.
+The result has the columns on the left, then those on the right without the `keyColumns`. If a key comes three times
+on the right, the row on the left comes out three times. A null value matches nothing, not even another null value.
 
-Deux colonnes ne peuvent pas porter le même nom dans le résultat : renommez-en une avant avec `Rename`.
+Two columns cannot have the same name in the result: rename one of them first with `Rename`.
 
 ### Lookup
 
-Complète chaque ligne avec des colonnes prises dans une petite table, comme la région d’une ville.
+Completes each row with columns taken from a small table, such as the region of a city.
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `from` | Les lignes à compléter. Il en sort autant qu’il en entre |
-| `lookup` | L’étape qui donne la table |
-| `keyColumns` | Les colonnes à comparer, comme pour `Join` |
-| `take` | Les colonnes à ajouter. Par défaut, toutes celles de la table sauf les `keyColumns` |
+| `from` | The rows to complete. As many come out as go in |
+| `lookup` | The step that gives the table |
+| `keyColumns` | The columns to compare, as for `Join` |
+| `take` | The columns to add. By default, all those of the table except the `keyColumns` |
 
-Sans correspondance, les colonnes ajoutées sont nulles. L’étape échoue si la table donne deux réponses pour une même clé
-: gardez-en une avec `Distinct`, ou prenez un `Join`.
+Without a match, the added columns are null. The step fails if the table gives two answers for the same
+key: keep one of them with `Distinct`, or use a `Join`.
 
-La table est copiée sur les membres et les autres lignes ne bougent pas. Au-delà de 16 Mio, le cluster fait un `Join`.
+The table is copied to the members and the other rows do not move. Above 16 MiB, the cluster does a `Join`.
 
 ### Union
 
-Réunit toutes les lignes de plusieurs étapes, sans retirer les doublons : `from: [janvier, fevrier, mars]`. Les étapes
-ont les mêmes colonnes, de même type. Leur ordre peut changer : le résultat suit celui de la première.
+Puts together all the rows of several steps, without removing the duplicates: `from: [janvier, fevrier, mars]`. The
+steps have the same columns, of the same type. Their order can differ: the result follows that of the first step.
 
 ### CsvWriter
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `folder` | Le répertoire à écrire. Il reçoit `part-00000.csv`, puis `_SUCCESS` une fois complet |
-| `overwrite` | `false` par défaut : un répertoire qui contient déjà un résultat est refusé. Avec `true`, ce résultat reste en place jusqu’à ce que le nouveau soit écrit, et si le calcul échoue |
-| `delimiter`, `header` | Comme pour `CsvReader` |
+| `folder` | The directory to write. It receives `part-00000.csv`, then `_SUCCESS` once complete |
+| `overwrite` | `false` by default: a directory that already contains a result is refused. With `true`, this result stays in place until the new one is written, and if the computation fails |
+| `delimiter`, `header` | As for `CsvReader` |
 
-L’ordre des lignes n’est pas garanti.
+The order of the rows is not guaranteed.
 
 ### ParquetWriter
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `folder`, `overwrite` | Comme pour `CsvWriter`. Le fichier s’appelle `part-00000.parquet` |
-| `decimals` | Le nombre de chiffres après la virgule des colonnes `decimal` : `{ montant: 2 }`. 10 par défaut, 30 au plus |
+| `folder`, `overwrite` | As for `CsvWriter`. The file is named `part-00000.parquet` |
+| `decimals` | The number of digits after the decimal point of the `decimal` columns: `{ montant: 2 }`. 10 by default, 30 at most |
 
-Les fichiers sont compressés en Snappy. Rien n’est arrondi : une valeur `decimal` qui a plus de chiffres après la
-virgule que prévu fait échouer l’étape.
+The files are compressed with Snappy. Nothing is rounded: a `decimal` value that has more digits after the
+decimal point than planned makes the step fail.
 
 ### JdbcWriter
 
-Ajoute les lignes à une table qui existe déjà.
+Adds the rows to a table that already exists.
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `database`, `table` | Comme pour `JdbcReader` |
+| `database`, `table` | As for `JdbcReader` |
 
-Les colonnes ont le nom de celles de la table, en lettres sans accent, chiffres et `_`. Rien n’est effacé avant.
+The columns have the names of those of the table, in unaccented letters, digits and `_`. Nothing is deleted first.
 
-Une étape reprise n’ajoute pas deux fois les mêmes lignes : la table `legio_commits`, créée au besoin dans la base,
-garde la marque de chaque écriture. Le compte doit donc pouvoir la créer, ou elle doit déjà exister. Les lignes
-apparaissent par parties, et la table est complète quand l’étape est finie.
+A resumed step does not add the same rows twice: the `legio_commits` table, created in the database if needed,
+keeps the mark of each write. So the account must be able to create it, or it must already exist. The rows
+appear in parts, and the table is complete when the step is finished.
 
-Si la base ne répond pas, l’étape attend et recommence. Si elle refuse une ligne, une colonne ou la table, l’étape
-échoue. L’erreur ne montre ni adresse ni mot de passe. Le détail est dans le journal du membre.
+If the database does not answer, the step waits and tries again. If it refuses a row, a column or the table, the step
+fails. The error shows neither an address nor a password. The details are in the log of the member.
 
 ### MapWriter
 
-Range chaque ligne dans une map du cluster.
+Puts each row in a map of the cluster.
 
-| Réglage | Sens |
+| Setting | Meaning |
 | --- | --- |
-| `map` | Le nom de la map. Elle est créée au besoin |
-| `key` | La colonne qui donne la clé, de type `string`, `long` ou `date` |
+| `map` | The name of the map. It is created if needed |
+| `key` | The column that gives the key, of type `string`, `long` or `date` |
 
-La valeur est un `Row` avec toutes les colonnes, clé comprise. Une ligne remplace celle qui a la même clé dans la map. Les
-autres entrées restent.
+The value is a `Row` with all the columns, including the key. A row replaces the one that has the same key in the
+map. The other entries stay.
 
-L’étape échoue si une clé est nulle ou vient deux fois. Gardez alors une ligne par clé avec `Distinct` ou `Aggregate`.
-Les lignes apparaissent par parties, et la map est complète quand l’étape est finie. Une étape reprise écrit les mêmes
-lignes à nouveau : ne modifiez pas ces entrées avant la fin.
+The step fails if a key is null or comes twice. In that case, keep one row per key with `Distinct` or `Aggregate`.
+The rows appear in parts, and the map is complete when the step is finished. A resumed step writes the same
+rows again: do not modify these entries before the end.
 
-Pour lire la map en Java : `node.<String, Row>memberMap("stocks").get("stylo")`.
+To read the map in Java: `node.<String, Row>memberMap("stocks").get("stylo")`.
 
-## Formules
+## Formulas
 
-Une formule s’écrit comme en SQL.
+You write a formula as in SQL.
 
 | | |
 | --- | --- |
-| Comparer | `=`, `<>` ou `!=`, `<`, `<=`, `>`, `>=`, `between … and …`, `in (…)`, `like` avec `%` et `_` |
-| Combiner | `and`, `or`, `not`, parenthèses |
-| Calculer | `+`, `-`, `*`, `/`, `%` |
-| Valeur nulle | `is null`, `is not null` |
-| Texte | `'Lyon'`, et `''` pour une apostrophe |
-| Colonne au nom inhabituel | Entre accents graves : `` `prix unitaire` `` |
+| Compare | `=`, `<>` or `!=`, `<`, `<=`, `>`, `>=`, `between … and …`, `in (…)`, `like` with `%` and `_` |
+| Combine | `and`, `or`, `not`, parentheses |
+| Calculate | `+`, `-`, `*`, `/`, `%` |
+| Null value | `is null`, `is not null` |
+| Text | `'Lyon'`, and `''` for a single quote |
+| Column with an unusual name | Between backticks: `` `prix unitaire` `` |
 
-Une comparaison avec une valeur nulle ne répond ni vrai ni faux. Un dépassement ou une division par zéro fait échouer
-l’étape. Un texte comparé à une date est lu comme une date. Aucune fonction n’est encore disponible.
+A comparison with a null value answers neither true nor false. An overflow or a division by zero makes
+the step fail. A text compared with a date is read as a date. No function is available yet.
 
-Mettez la formule entre guillemets quand elle contient une virgule dans une étape écrite sur une ligne :
-`{ type: RowFilter, from: ventes, filter: "ville in ('Lyon', 'Lille')" }`. Sur une ligne, une valeur qui contient `${…}`
-demande aussi des guillemets : `folder: "rapport-${version}"`.
+Put the formula in quotes when it contains a comma in a step written on one line:
+`{ type: RowFilter, from: ventes, filter: "ville in ('Lyon', 'Lille')" }`. On one line, a value that contains `${…}`
+also needs quotes: `folder: "rapport-${version}"`.
 
-## Ce que le cluster exécute
+## What the cluster runs
 
-Une étape du fichier n’est pas toujours une étape du workflow. Un lecteur, un filtre, un croisement et les étapes sur
-les colonnes sont calculés au passage, avec l’étape qui suit. Le cluster ne garde sur disque que ce qui le mérite : un
-total, un `Distinct`, un `Check`, et des lignes lues par plusieurs étapes. `workflow status` montre donc `par-ville` et
-`sortie`, pas `ventes` ni `grosses`. Il montre aussi chaque `MapReader`, comme une entrée du workflow. La page **Workflows**
-montre toutes les étapes du fichier, et dit où chacune est calculée.
+A step of the file is not always a step of the workflow. A reader, a filter, a join and the steps on
+columns are computed on the way, with the step that follows. The cluster keeps on disk only what is worth it: a
+total, a `Distinct`, a `Check`, and rows read by several steps. So `workflow status` shows `par-ville` and
+`sortie`, not `ventes` or `grosses`. It also shows each `MapReader`, as an input of the workflow. The **Workflows**
+page shows all the steps of the file, and says where each one is computed.
 
-Le cluster garde le fichier et les valeurs de ses paramètres jusqu’à `forget`. L’exploitation peut les lire : ne mettez
-aucun mot de passe dans le fichier, même dans un commentaire.
+The cluster keeps the file and the values of its parameters until `forget`. Operators can read them: put
+no password in the file, not even in a comment.
 
-### Répartir une grosse source
+### Spread a large source
 
-Les membres se partagent la lecture par morceaux. Le découpage dépend de la source :
+The members share the read by chunks. The split depends on the source:
 
-| Source | Un morceau |
+| Source | One chunk |
 | --- | --- |
-| `CsvReader` | Une part de 64 Mio d’un fichier. Avec `multiline: true`, un fichier entier |
-| `ParquetReader` | Un « row group » d’un fichier |
-| `JdbcReader` | Une part de `ranges`. Sans `ranges`, un seul membre lit toute la table |
-| `MapReader` | Une partition de la map |
+| `CsvReader` | A 64 MiB part of a file. With `multiline: true`, a whole file |
+| `ParquetReader` | A row group of a file |
+| `JdbcReader` | A part of `ranges`. Without `ranges`, a single member reads the whole table |
+| `MapReader` | A partition of the map |
 
-`Aggregate`, `Distinct`, `Check`, `Join` et `MapWriter` répartissent ensuite les lignes selon leur clé. Les autres étapes
-calculent chaque ligne là où elle a été lue. Un seul membre écrit le résultat final, en un seul fichier pour le CSV et le
+`Aggregate`, `Distinct`, `Check`, `Join` and `MapWriter` then distribute the rows by their key. The other steps
+compute each row where it was read. A single member writes the final result, in a single file for CSV and
 Parquet.
 
-### Changer de version
+### Change version
 
-Les classes des étapes viennent des membres. Un workflow en cours se termine avec la version de Legio qui l’a commencé.
+The classes of the steps come from the members. A running workflow finishes with the version of Legio that started it.

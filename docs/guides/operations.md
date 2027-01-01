@@ -54,7 +54,7 @@ legio --server https://noeud.example.org doctor --json
 
 An exit code of `5` signals a detected anomaly. An `INCOMPLETE` report means that some
 checks are unavailable. Read `checks.copies.status` all the same, and the other
-[available checks](../../legio-cli/README.md#diagnostic-avec-doctor).
+[available checks](../../legio-cli/README.md#diagnostics-with-doctor).
 To reproduce the change from a degraded state to a healthy state without an existing server, run
 `./gradlew demo -Pdemo=doctor` at the root of the repository.
 

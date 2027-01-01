@@ -1,8 +1,12 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-persistence
 
-Ajoutez ce module aux membres de données qui conservent des [maps persistantes](../docs/reference/maps.fr.md#maps-persistantes)
-ou des [blocs de fichiers sur disque](../docs/reference/files.fr.md#blocs-sur-disque). Le serveur, la console et les exemples
-l’incluent déjà. Pour un membre embarqué, utilisez la même version que le cœur.
+[Français](README.fr.md)
+
+Add this module to the data members that keep [persistent maps](../docs/reference/maps.md#persistent-maps)
+or [file blocks on disk](../docs/reference/files.md#blocks-on-disk). The server, the console and the examples
+already include it. For an embedded member, use the same version as the core.
 
 ```kotlin
 dependencies {
@@ -11,36 +15,36 @@ dependencies {
 }
 ```
 
-Pour un premier essai, donnez à chaque membre son propre répertoire de données.
-Gardez ce répertoire et le nom du cluster au redémarrage.
+For a first trial, give each member its own data directory.
+Keep this directory and the name of the cluster at restart.
 
 ```sh
-export LEGIO_DATA_DIR="$PWD/membre-a"
+export LEGIO_DATA_DIR="$PWD/member-a"
 export LEGIO_PERSISTENT_MAPS=commandes
 export LEGIO_PERSISTENCE_SYNC=always
 ```
 
-Pour stocker aussi les blocs sur disque, définissez `LEGIO_FILES_STORE=disk`.
-Le fournisseur sélectionné par `PersistenceProvider` doit être unique. Si le membre
-demande la persistance et que le module manque, le démarrage échoue. Le stockage
-en mémoire et la conservation de l’identité du membre restent autonomes.
+To store the blocks on disk too, set `LEGIO_FILES_STORE=disk`.
+The provider selected by `PersistenceProvider` must be unique. If the member
+asks for persistence and the module is missing, the startup fails. In-memory
+storage and the preservation of the member identity stay autonomous.
 
-Le module verrouille les répertoires, journalise chaque mutation avant de l’appliquer
-et relit les instantanés et les journaux au démarrage. Il contrôle les sommes de
-vérification et tente de déplacer les fichiers endommagés dans `corrupt/`.
-Si le déplacement échoue, il tente de supprimer le fichier. Ses avertissements
-précisent le résultat pour chaque fichier. Le membre signale les partitions
-touchées, ordonne les mutations, réplique les entrées et décide quand les servir
-à nouveau.
-Le format des fichiers est inchangé.
+The module locks the directories, writes each mutation to the journal before it applies it
+and rereads the snapshots and the journals at startup. It verifies the
+checksums and tries to move the damaged files to `corrupt/`.
+If the move fails, it tries to delete the file. Its warnings
+give the result for each file. The member reports the affected
+partitions, orders the mutations, replicates the entries and decides when to serve them
+again.
+The format of the files is unchanged.
 
-Quand un membre revient trop tard pour servir ses copies, le module les garde dans `set-aside/`
-si elles peuvent contenir des écritures que les autres n’ont pas.
-Voir [Copies mises de côté](../docs/reference/maps.fr.md#copies-mises-de-côté).
+When a member comes back too late to serve its copies, the module keeps them in `set-aside/`
+if they may contain writes that the others do not have.
+See [Copies set aside](../docs/reference/maps.md#copies-set-aside).
 
-Pour une copie indépendante du disque du membre, ajoutez [legio-backup](../legio-backup/README.md)
-sur le membre qui lance la sauvegarde. Le [guide de reprise](../docs/guides/persistence.fr.md)
-montre comment tester un redémarrage et une restauration.
+For a copy that does not depend on the disk of the member, add [legio-backup](../legio-backup/README.md)
+to the member that runs the backup. The [recovery guide](../docs/guides/persistence.md)
+shows how to test a restart and a restore.
 
 ```sh
 ./gradlew :legio-persistence:test :legio-core:test --tests '*DurablePartitionStore*Test' --tests '*RestartTest' :legio-core:simTest --tests '*PersistenceSimulationTest'

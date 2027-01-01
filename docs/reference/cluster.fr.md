@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](cluster.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](cluster.md)
 
 <!-- À garder synchronisé avec cluster.md. -->
 
@@ -172,7 +172,7 @@ la map avec résolveur garde tous les articles, celle sans résolveur le dernier
 
 Lire avec `legio.clusterState()` ou `state` dans legio-console. Utiliser `legio.setClusterState(ClusterState.FROZEN)` ou `state FROZEN` pour suspendre les migrations, `PASSIVE` pour interdire aussi les écritures et `ACTIVE` pour reprendre. Attendre la diffusion sur chaque membre avant intervention. Le réglage est en mémoire.
 
-Par HTTP, `GET` et `PUT /cluster/state` de [`legio-server`](../../legio-server/README.md#sans-jeton) demandent
+Par HTTP, `GET` et `PUT /cluster/state` de [`legio-server`](../../legio-server/README.fr.md#sans-jeton) demandent
 le jeton opérateur. Sans authentification configurée, `GET` est ouvert et `PUT` ne répond qu’à la boucle locale.
 
 Les données de `ClusterInfo` sont toujours disponibles. Pour afficher le tableau ci-dessous,
@@ -255,7 +255,7 @@ LegioNode legio = LegioNode.start(LegioConfig.builder()
 - La topologie voyage dans l'attribut de membre réservé `legio.topology` ; elle compte dans les 32
   attributs d'un membre. La changer déplace des copies, comme l'arrivée d'un membre.
 - Kubernetes : le chart Helm déclare le nœud de chaque pod comme hôte, et sa zone quand le label
-  `topology.kubernetes.io/zone` est sur le pod (voir [le chart](../../charts/legio/README.md#topologie)).
+  `topology.kubernetes.io/zone` est sur le pod (voir [le chart](../../charts/legio/README.fr.md#topologie)).
 - Limite : des zones de tailles très différentes chargent plus les membres des petites zones. Avec
   deux zones, dont une d'un seul membre, ce membre reçoit une copie de presque chaque partition :
   gardez des zones de tailles voisines.
@@ -276,11 +276,11 @@ opération échoue au bout de `operationTimeout` avec « No data member in the c
 
 ## Mode CP (Raft)
 
-Pour les structures CP, installez [`legio-cp`](../../legio-cp/README.md) sur tous les votants et tous
+Pour les structures CP, installez [`legio-cp`](../../legio-cp/README.fr.md) sur tous les votants et tous
 les membres appelants. Avec la sélection automatique, cela comprend tous les membres de données
 susceptibles de remplacer un votant. Le serveur et la console incluent ce module.
 Chaque membre configuré avec `cpMemberCount` positif ou `cpVoters` doit disposer de
-[`legio-raft`](../../legio-raft/README.md). Les modules `legio-cp` et `legio-coordination`
+[`legio-raft`](../../legio-raft/README.fr.md). Les modules `legio-cp` et `legio-coordination`
 l’apportent à l’exécution. Sur un votant de stockage qui réplique uniquement le
 registre des moteurs, ajoutez `legio-raft` au cœur. Le stockage sans CP reste inchangé.
 
@@ -300,7 +300,7 @@ legio.cp().groups();      // les groupes Raft vus par ce membre : rôle, terme, 
 
 Pour choisir les votants par identifiant, utilisez `cpVoters("A", "B", "D")` ou
 `LEGIO_CP_VOTERS=A,B,D` sur chaque membre. Ce mode inclut les membres sans partitions et fixe la composition des groupes.
-Il active le registre utilisé par [les jobs Dataset avec reprise](../../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c).
+Il active le registre utilisé par [les jobs Dataset avec reprise](../../legio-dataset/README.fr.md#reprendre-un-job-après-la-perte-de-c).
 Tous les votants doivent se rencontrer à la formation. Aucun remplaçant automatique
 ne prend la place d’un votant perdu. Les règles suivantes décrivent le mode automatique.
 
@@ -534,7 +534,7 @@ try {
   (`CpAtomicLong.MAX_ASYNC`), tous compteurs confondus : un de plus échoue tout de suite, sans rien
   envoyer. Deux appels en cours peuvent s'appliquer dans n'importe quel ordre : chaînez-les si l'ordre
   compte. Annuler le futur ne retire pas la commande.
-- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.fr.md#calcul-distant-et-sessions-cp)
   donne accès à `get`, `set`, `addAndGet`, `getAndAdd` et `compareAndSet` par HTTP. Un incrément
   s'écrit `addAndGet(nom, 1)`. `getAndSet`, les fonctions et les variantes
   asynchrones demandent un membre du cluster.
@@ -543,7 +543,7 @@ try {
 
 `legio.atomicReference(nom, codec)` donne une `LegioReference<T>` : une seule valeur, remplacée en entier, que
 tous les appelants voient pareil. Le même code tourne sur un membre, un membre lite et un
-[client Nuntius](../../legio-nuntius/README.md#référence-atomique). Sans codec, la valeur est du texte. Sur un
+[client Nuntius](../../legio-nuntius/README.fr.md#référence-atomique). Sans codec, la valeur est du texte. Sur un
 membre, `legio.cp().atomicReference(nom, codec)` donne la même référence.
 
 ```java
@@ -608,7 +608,7 @@ Démo : `./gradlew demo -Pdemo=cp-reference`.
 
 `legio.countDownLatch(nom)` donne un `LegioCountDownLatch` : un nombre partagé par tout le cluster, qui libère
 ensemble tous ceux qui attendent quand il arrive à zéro. Le même code tourne sur un membre, un membre lite et un
-[client Nuntius](../../legio-nuntius/README.md#compte-à-rebours). Sur un membre,
+[client Nuntius](../../legio-nuntius/README.fr.md#compte-à-rebours). Sur un membre,
 `legio.cp().countDownLatch(nom)` donne le même compte à rebours.
 
 ```java
@@ -712,7 +712,7 @@ comptes.delete("carol");                     // comme remove, sans rapporter l'a
   `UnknownOutcomeException` : elle est appliquée une fois ou pas du tout, peut-être peu après. Relire la clé avant
   d'appeler de nouveau : un second appel est une nouvelle écriture, et un second `putIfAbsent` peut trouver la valeur du premier.
   Une valeur propre à chaque appelant (un nom, un UUID) les distingue.
-- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.md#calcul-distant-et-sessions-cp)
+- **Depuis Nuntius.** [`client.openSession(...)`](../../legio-nuntius/README.fr.md#calcul-distant-et-sessions-cp)
   lit et écrit les maps qui contiennent du texte, ou un type qu'un `Codec` écrit en texte. `putIfAbsent`, `set` et `delete` demandent un serveur
   qui a la capacité `cp-map-writes/1`. Une transaction s'écrit comme une liste de valeurs attendues et nouvelles.
 - **Mise à jour depuis la 0.9.0.** Le journal et les instantanés sur disque s'ouvrent tels quels, une fois

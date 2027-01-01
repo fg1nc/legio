@@ -1,9 +1,13 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-compute
 
-Ajoutez `io.fginc.legio:legio-compute` à la même version que `io.fginc.legio:legio` sur
-chaque membre qui doit exécuter des tâches. Le moteur reste inactif tant que
-l’application ne demande pas le service. [Dataset](../legio-dataset/README.md)
-le demande automatiquement.
+[Français](README.fr.md)
+
+Add `io.fginc.legio:legio-compute`, at the same version as `io.fginc.legio:legio`, to
+each member that must run tasks. The engine stays inactive until
+the application asks for the service. [Dataset](../legio-dataset/README.md)
+asks for it automatically.
 
 ```java
 var config = LegioConfig.builder().service(ClusterExecutor.SERVICE).build();
@@ -13,14 +17,14 @@ try (var node = LegioNode.start(config)) {
 }
 ```
 
-Pour retrouver et libérer le résultat depuis une autre application, utilisez
-[`DurableTasks.on(client)`](../docs/reference/compute.fr.md#tâches-durables) avec un identifiant stable.
+To find and release the result from another application, use
+[`DurableTasks.on(client)`](../docs/reference/compute.md#durable-tasks) with a stable identifier.
 
-## Priorités, délais et débit de soumission
+## Priorities, delays and submission rate
 
-Partagez une instance de `io.fginc.legio.compute.protocol.SubmissionQueue` entre les
-producteurs d’une même application sur le membre soumetteur. Par exemple, pour garder
-au plus 500 tâches en attente et envoyer au plus 20 tâches par seconde glissante :
+Share one instance of `io.fginc.legio.compute.protocol.SubmissionQueue` between the
+producers of the same application on the submitting member. For example, to keep
+at most 500 waiting tasks and send at most 20 tasks per sliding second:
 
 ```java
 try (var queue = new SubmissionQueue(node.executor(), 500, 20, Duration.ofSeconds(1))) {
@@ -30,100 +34,100 @@ try (var queue = new SubmissionQueue(node.executor(), 500, 20, Duration.ofSecond
 }
 ```
 
-La plus grande priorité passe en premier parmi les tâches prêtes. À priorité égale,
-l’ordre de soumission prévaut. La file ne préempte pas un appel déjà envoyé. Chaque sélection ajoute
-un point aux tâches encore en file, y compris les tâches différées. Une tâche de fond
-peut ainsi rattraper les nouvelles tâches prioritaires. Le délai minimal court
-dès la mise en file et ne réserve aucun créneau sur les membres de calcul.
+The highest priority goes first among the tasks that are ready. At equal priority,
+the submission order prevails. The queue does not preempt a call already sent. Each selection adds
+one point to the tasks still in the queue, delayed tasks included. A background task
+can thus catch up with new high-priority tasks. The minimum delay runs
+from the moment the task enters the queue and reserves no slot on the compute members.
 
-La limite compte les tentatives de soumission, y compris les refus. Chaque instance
-a son propre budget, indépendant des quotas du worker. Les appels directs à
-`node.executor()` ne consomment pas ce budget. Une file pleine ou fermée lève
-`RejectedExecutionException`. Si l’envoi d’une tâche échoue, même sur une `Error` comme
-le `StackOverflowError` d’une tâche trop imbriquée pour être sérialisée, seul son résultat
-échoue et la file envoie les suivantes. Fermer la file annule les tâches encore en attente.
-La file reste en mémoire et ne survit pas à un redémarrage du soumetteur.
+The limit counts submission attempts, refusals included. Each instance
+has its own budget, independent of the worker quotas. Direct calls to
+`node.executor()` do not use this budget. A full or closed queue throws
+`RejectedExecutionException`. If sending a task fails, even on an `Error` such as
+the `StackOverflowError` of a task nested too deeply to be serialized, only its result
+fails and the queue sends the next ones. Closing the queue cancels the tasks still waiting.
+The queue stays in memory and does not survive a restart of the submitter.
 
-Avec l’exécuteur du membre, ajouter, sélectionner ou retirer une tâche coûte un temps
-logarithmique en nombre de tâches en attente. Si plusieurs délais expirent ensemble,
-la sélection déplace d’abord toutes les tâches devenues prêtes, au même coût par tâche.
-Annuler une tâche en attente libère immédiatement sa place et la file cesse de retenir
-les données qu’elle capture. Une continuation de l’annulation peut réutiliser cette place.
+With the executor of the member, adding, selecting or removing a task takes a time
+logarithmic in the number of waiting tasks. If several delays expire together,
+the selection first moves all the tasks that have become ready, at the same cost per task.
+Canceling a waiting task frees its place immediately and the queue stops holding
+the data that the task captures. A continuation of the cancellation can reuse this place.
 
-Pour dimensionner la file, un essai sur 200 000 tâches différées sans capture avec
-`node.executor()` a donné environ 280 octets par tâche en attente, soit 53 Mio au total
-(JDK 25, Serial GC, tas de 512 Mio, mesure après collecte). Ajoutez la mémoire des
-données capturées et des continuations de l’application. La consommation dépend de la JVM
-et de l’exécuteur.
+To size the queue, a test on 200,000 delayed tasks without captures with
+`node.executor()` gave about 280 bytes per waiting task, or 53 MiB in total
+(JDK 25, Serial GC, 512 MiB heap, measured after a collection). Add the memory of the
+captured data and of the continuations of the application. The consumption depends on the JVM
+and on the executor.
 
-Une tâche peut aussi envoyer ses sous-tâches par une file créée avec `task.legio().executor()`.
-La file relève le payeur au moment de `submit` : mises en file depuis le fil de la tâche, les
-sous-tâches comptent pour le soumetteur initial, comme avec `executor().submit`, même si la file
-les envoie depuis son propre fil. Attendre leur résultat avec `get()` ou `join()` rend le créneau
-de la tâche pendant l’attente.
+A task can also send its subtasks through a queue created with `task.legio().executor()`.
+The queue notes the payer at the time of `submit`: put in the queue from the thread of the task, the
+subtasks count for the initial submitter, as with `executor().submit`, even if the queue
+sends them from its own thread. Waiting for their result with `get()` or `join()` gives back the slot
+of the task during the wait.
 
-## Installation et activation
+## Installation and activation
 
-Avec le JAR installé, `node.compute().query(...)` analyse les filtres et projections
-et choisit les agrégations. Les projections paginées s’exécutent sur l’appelant
-et peuvent lire des membres de stockage seul. Pour les agrégations, installez
-[`legio-query`](../legio-query/README.md) sur tous les membres de données.
-`legio-compute` fournit déjà cette dépendance à l’exécution.
-`node.applications()` donne accès aux classes de confiance. Déployez un ZIP ou un JAR
-avec `node.applications().deployArchive(id, input)`. Installez aussi le module sur
-les membres qui exécutent des processeurs déployés sur clé.
+With the JAR installed, `node.compute().query(...)` analyzes the filters and projections
+and chooses the aggregations. Paged projections run on the caller
+and can read storage-only members. For aggregations, install
+[`legio-query`](../legio-query/README.md) on all data members.
+`legio-compute` already provides this dependency at runtime.
+`node.applications()` gives access to trusted classes. Deploy a ZIP or a JAR
+with `node.applications().deployArchive(id, input)`. Also install the module on
+the members that run deployed processors on a key.
 
-L’activation du service fournit `node.executor()` et `node.jobs()`, dont les
-[tâches différées et périodiques](../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
-Le registre des jobs démarre après l’entrée du membre dans le cluster.
-Un job déjà admis peut publier son résultat pendant la maintenance.
-Le membre refuse les nouvelles soumissions et les déploiements pendant cette phase.
-Le mode passif interdit toute écriture, y compris dans le registre.
+Enabling the service provides `node.executor()` and `node.jobs()`, including the
+[delayed and periodic tasks](../docs/reference/compute.md#delayed-and-periodic-tasks).
+The job registry starts once the member has joined the cluster.
+A job already admitted can publish its result during maintenance.
+The member refuses new submissions and deployments during this phase.
+Passive mode forbids every write, including in the registry.
 
-Le service `compute@1` possède les files d’attente, les tentatives et les
-annulations de ce membre. `taskConcurrency` limite le nombre de tâches en
-cours. Un membre `liteMember(true)` peut exécuter des tâches sans détenir de
-partition. `submit` répartit le travail sur les exécuteurs annoncés et
-`broadcast` envoie une tâche à chacun de ceux que l’appelant voit.
+The `compute@1` service owns the wait queues, the attempts and the
+cancellations of this member. `taskConcurrency` limits the number of tasks in
+progress. A `liteMember(true)` member can run tasks without holding any
+partition. `submit` spreads the work over the announced executors and
+`broadcast` sends a task to each of those that the caller sees.
 
-Les membres qui annoncent `compute.payer@1` acceptent l’identité du donneur d’ordre
-initial pour les tâches déléguées et les demandes de capacité. Les autres appliquent
-leur limite globale. Vérifiez que tous les exécutants annoncent cette capacité avant
-de compter sur les quotas par application.
+The members that announce `compute.payer@1` accept the identity of the initial
+requester for delegated tasks and capacity requests. The others apply
+their global limit. Check that all executors announce this capability before
+you rely on quotas per application.
 
-Par défaut, un membre qui active le calcul ou Dataset accepte les tâches.
-Avec `LegioConfig.builder().computeWorker(false)`, il garde `executor()` et
-Dataset pour soumettre, sans annoncer `compute@1` ni `dataset@1`. Il annonce
-`compute-results@1` pour recevoir les résultats des tâches soumises. Ses
-connecteurs locaux restent disponibles pour préparer les traitements.
-La console lite utilise ce réglage. Avec `--data` ou `--lite-member=false`, elle exécute
-aussi les tâches, ce qui permet de travailler sans serveur.
+By default, a member that enables compute or Dataset accepts tasks.
+With `LegioConfig.builder().computeWorker(false)`, it keeps `executor()` and
+Dataset to submit, without announcing `compute@1` or `dataset@1`. It announces
+`compute-results@1` to receive the results of the submitted tasks. Its
+local connectors stay available to prepare the processing.
+The lite console uses this setting. With `--data` or `--lite-member=false`, it also
+runs tasks, which lets you work without a server.
 
-`submitToMembers` envoie la tâche une fois à chaque membre d’une collection, ou à
-chaque exécuteur qu’un sélecteur retient d’après ses attributs, sa topologie ou son rôle :
+`submitToMembers` sends the task once to each member of a collection, or to
+each executor that a selector picks by its attributes, its topology or its role:
 
 ```java
 var tailles = node.executor().submitToMembers(
-        info -> "tarification".equals(info.attributes().get("role")),
-        ctx -> ctx.map("prix").localKeySet().size());
+        info -> "pricing".equals(info.attributes().get("role")),
+        ctx -> ctx.map("prices").localKeySet().size());
 ```
 
-Le choix est fait une fois, à l’appel. Chaque membre a son propre future : une
-`UnknownOutcomeException` signale une tâche qui a pu s’exécuter, une `LegioException`
-simple une tâche qui n’a jamais démarré. Voir les
-[cas détaillés](../docs/reference/compute.fr.md#exécuter-une-tâche-sur-un-groupe-de-membres),
-y compris ce que Nuntius permet.
+The choice is made once, at the time of the call. Each member has its own future: an
+`UnknownOutcomeException` signals a task that may have run, a plain `LegioException`
+a task that never started. See the
+[detailed cases](../docs/reference/compute.md#run-a-task-on-a-group-of-members),
+including what Nuntius allows.
 
-`submitToMember` rejette une cible qui ne propose pas le calcul. Sans exécuteur,
-`broadcast` et `submitToMembers` avec un sélecteur renvoient une map vide. `submit`
-attend un exécuteur jusqu’à `operationTimeout` avant d’échouer. Dataset refuse une étape sans exécuteur
-compatible. Aucun de ces appels ne se rabat sur la console lite.
+`submitToMember` rejects a target that does not offer compute. Without an executor,
+`broadcast` and `submitToMembers` with a selector return an empty map. `submit`
+waits for an executor until `operationTimeout` before it fails. Dataset refuses a stage without a compatible
+executor. None of these calls falls back to the lite console.
 
-`submitToKeyOwner` exige que le primaire exécute le calcul. Pour une agrégation,
-le moteur préfère le primaire et peut lire les entrées par pages depuis un
-autre membre. Les tâches Java restent soumises au filtre de désérialisation.
+`submitToKeyOwner` requires the primary to run the computation. For an aggregation,
+the engine prefers the primary and can read the entries by pages from
+another member. Java tasks remain subject to the deserialization filter.
 
-Les jobs nommés, les services singleton et les tâches planifiées utilisent
-encore les primaires de leur registre. Pour ces usages, activez le calcul sur
-tous les membres de données. Le [scénario de reprise par mandat](../docs/reference/member-capabilities.fr.md#qui-reprend-un-travail)
-reste à réaliser.
+Named jobs, singleton services and scheduled tasks still use
+the primaries of their registry. For these uses, enable compute on
+all data members. The [scenario of recovery by mandate](../docs/reference/member-capabilities.md#who-takes-over-the-work)
+remains to be built.

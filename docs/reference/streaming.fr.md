@@ -1,13 +1,13 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](streaming.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](streaming.md)
 
 <!-- À garder synchronisé avec streaming.md. -->
 
 # Streaming
 
-Depuis un membre du cluster, [`legio-stream-client`](../../legio-stream-client/README.md)
+Depuis un membre du cluster, [`legio-stream-client`](../../legio-stream-client/README.fr.md)
 permet de lancer et de suivre un flux avec `StreamClient.connect(node)`.
 
-Ajoutez [`legio-stream`](../../legio-stream/README.md) et activez
+Ajoutez [`legio-stream`](../../legio-stream/README.fr.md) et activez
 `LegioConfig.builder().service(Streams.SERVICE).build()` sur les membres qui
 coordonnent ou exécutent les flux. Seuls les participants au flux prennent des checkpoints.
 Un flux peut traiter un fichier local sans Dataset ni Fichiers. Pour une URI
@@ -75,7 +75,7 @@ job.cancel();
 
 ## Suivre une map ou une table JDBC
 
-Avec [`MapChangeSource`](../../legio-stream-client/README.md#suivre-les-mutations-dune-map), chaque
+Avec [`MapChangeSource`](../../legio-stream-client/README.fr.md#suivre-les-mutations-dune-map), chaque
 partition fournit une image initiale et ses changements. Pour assurer la relève, inscrivez
 des candidats avec `autoCapture` sur les membres de données. Après un `RESET`, écartez l’ancienne
 image de cette partition et attendez `READY` avant de présenter la nouvelle comme complète.
@@ -83,9 +83,9 @@ Une interruption peut faire perdre des états intermédiaires. Après la perte d
 journal d’une partition, les abonnés nommés, les jobs en cours et les positions restaurées d’un point
 de sauvegarde reprennent tous avec le `RESET` de l’image suivante.
 
-La [console](../../legio-server/README.md#flux-continus-et-retard-cdc) mesure le retard des abonnés nommés.
+La [console](../../legio-server/README.fr.md#flux-continus-et-retard-cdc) mesure le retard des abonnés nommés.
 Un job de flux conserve ses propres positions dans ses checkpoints. Pour modifier son parallélisme,
-consultez le guide des [points de sauvegarde](../../legio-stream/README.md#reprendre-un-flux-depuis-un-point-de-sauvegarde).
+consultez le guide des [points de sauvegarde](../../legio-stream/README.fr.md#reprendre-un-flux-depuis-un-point-de-sauvegarde).
 
 ## Exactement une fois : checkpoints
 
@@ -162,7 +162,7 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier
 ## Sources et destinations des streams
 
 Un stream lit une `StreamSource` et écrit dans des `StreamSink`. Le cœur en fournit deux paires,
-sans dépendance ; Kafka est dans le module optionnel [`legio-stream-kafka`](../../legio-stream-kafka/README.md).
+sans dépendance ; Kafka est dans le module optionnel [`legio-stream-kafka`](../../legio-stream-kafka/README.fr.md).
 
 ```java
 Streams.on(legio)

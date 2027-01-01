@@ -5,7 +5,7 @@
 # Vérifier la reprise sous Kubernetes
 
 Le [scénario de qualification](../../scripts/qualification/kubernetes.py) lance un cluster kind
-jetable dans Docker. Il installe deux releases du [chart Helm](../../charts/legio/README.md)
+jetable dans Docker. Il installe deux releases du [chart Helm](../../charts/legio/README.fr.md)
 et compare les valeurs de 40 commandes avant et après chaque incident. Il réduit le nombre de
 partitions à 17 et configure la map persistante `orders` avec une copie de secours et
 `persistence.sync=always`.
@@ -70,7 +70,7 @@ entre hôtes et zones. Un rapport `SAFE` peut aussi indiquer `placement.degraded
   redondance attendue. Appliquez le changement de configuration, surveillez `kubectl rollout status`
   puis vérifiez de nouveau les valeurs. En cas d’écart, suspendez les écritures et revenez à la
   révision Helm vérifiée. Le retour arrière de Helm ne remet pas les données à leur état antérieur.
-- **En cas de changement de version**, conservez une seule version de Legio par cluster. Les [formats avant la première livraison](../../ARCHITECTURE.md#formats-et-versions)
+- **En cas de changement de version**, conservez une seule version de Legio par cluster. Les [formats avant la première livraison](../ARCHITECTURE.fr.md#formats-et-versions)
   ne garantissent pas la compatibilité des messages ni des données sur disque. Préparez une
   installation isolée à la nouvelle version, vérifiez votre export puis l’import applicatif sur
   des volumes neufs. Arrêtez les écritures pendant la synchronisation finale. Basculez le trafic

@@ -1,32 +1,36 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-dataset
 
-Importez `io.fginc.legio.dataset.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.fr.md#façades-et-contrats).
+[Français](README.fr.md)
 
-Ajoutez `io.fginc.legio:legio-dataset` à la version du cœur sur le membre de calcul.
-Cette dépendance apporte [legio-compute](../legio-compute/README.md). L’appel
-`service(Datasets.SERVICE)` active `dataset@1` et `compute@1` sur ce membre.
+Import `io.fginc.legio.dataset.api.*` to use the local facade. See the [dependencies by role](../docs/reference/member-capabilities.md#facades-and-contracts).
 
-## Placer une étape
+Add `io.fginc.legio:legio-dataset`, at the version of the core, to the compute member.
+This dependency brings [legio-compute](../legio-compute/README.md). The call
+`service(Datasets.SERVICE)` enables `dataset@1` and `compute@1` on this member.
 
-Installez le connecteur sur le membre qui prépare la lecture ou l’écriture
-et sur les exécuteurs chargés de cette étape. Un membre Dataset peut ainsi
-traiter les maps sans posséder les connecteurs. Une lecture et une écriture
-fusionnées exigent les deux connecteurs sur le même membre. Après une
-redistribution, chaque étape peut utiliser des exécuteurs différents.
+## Place a stage
 
-Une source ou une destination personnalisée peut déclarer les contrats de
-l’exécuteur dans `requirements()` et ceux du membre qui soumet le job dans
-`localRequirements()`. Si le placement est impossible, le moteur refuse
-le job avant d’appeler `prepare` sur la destination. Le plan capture la
-configuration de la destination avant cet appel. Voir les [capacités des
-connecteurs](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs).
+Install the connector on the member that prepares the read or the write
+and on the executors in charge of this stage. A Dataset member can therefore
+process maps without having the connectors. A read and a write that are
+fused require both connectors on the same member. After a
+redistribution, each stage can use different executors.
 
-## Compter une map sans stocker de partition
+A custom source or destination can declare the contracts of
+the executor in `requirements()` and those of the member that submits the job in
+`localRequirements()`. If placement is impossible, the engine refuses
+the job before it calls `prepare` on the destination. The plan captures the
+configuration of the destination before this call. See the [capabilities of the
+connectors](../docs/reference/member-capabilities.md#capabilities-provided-by-connectors).
 
-Démarrez deux membres A et B avec le cœur et son API. Une fois la réplication
-prête, écrivez `a.map("prix").put("pomme", "3")`. Sur la même machine, si A et B
-écoutent sur les ports 5701 et 5702 et utilisent le nom de cluster par défaut,
-démarrez C avec le module Dataset.
+## Count a map without storing a partition
+
+Start two members A and B with the core and its API. Once replication is
+ready, write `a.map("prices").put("apple", "3")`. On the same machine, if A and B
+listen on ports 5701 and 5702 and use the default cluster name,
+start C with the Dataset module.
 
 ```java
 var config = LegioConfig.builder()
@@ -35,111 +39,111 @@ var config = LegioConfig.builder()
         .service(Datasets.SERVICE)
         .build();
 try (var c = LegioNode.start(config)) {
-    var prix = Datasets.on(c).fromMap("prix");
-    System.out.println(prix.count());           // 1, sans inscription au registre
-    System.out.println(prix.values().count());  // 1, avec un plan Dataset
+    var prices = Datasets.on(c).fromMap("prices");
+    System.out.println(prices.count());           // 1, not recorded in the registry
+    System.out.println(prices.values().count());  // 1, with a Dataset plan
 }
 ```
 
-Le [test à trois JVM](src/smoke/DatasetSmoke.java) crée les trois processus
-et vérifie aussi la lecture après le départ de C. Un deuxième essai active le
-registre et lance C et D dans la même JVM. Les deux JVM de stockage ajoutent `legio-raft` et votent sans
-charger les JAR de calcul, de coordination ou de Dataset.
+The [three-JVM test](src/smoke/DatasetSmoke.java) creates the three processes
+and also checks the read after C has left. A second trial enables the
+registry and starts C and D in the same JVM. The two storage JVMs add `legio-raft` and vote without
+loading the compute, coordination or Dataset JARs.
 
 ```shell
 ./gradlew :legio-dataset:moduleSmoke
 ```
 
-## Demander le comptage à distance
+## Request the count remotely
 
-Installez [`legio-dataset-client`](../legio-dataset-client/README.md) sur le
-demandeur, qui peut aussi soumettre des plans avec transformations, suivre
-un job et retrouver une décision après une panne. En JPMS, déclarez
-`requires io.fginc.legio.dataset.client;`. Le module moteur apporte ce client
-par dépendance transitive.
+Install [`legio-dataset-client`](../legio-dataset-client/README.md) on the
+requester, which can also submit plans with transformations, track
+a job and find a decision again after a failure. In JPMS, declare
+`requires io.fginc.legio.dataset.client;`. The engine module brings this client
+as a transitive dependency.
 
 ```java
 var client = new io.fginc.legio.dataset.client.DatasetClient(node.serviceDirectory());
-long total = client.count("prix").join();
+long total = client.count("prices").join();
 ```
 
-Le client choisit un exécuteur annoncé et disponible. Sans candidat, la
-future échoue avec `No Dataset executor available`. L’adhésion au cluster
-peut précéder l’annonce du service. L’application peut consulter
-`node.serviceDirectory().targets(Datasets.SERVICE)` avant l’appel.
+The client chooses an announced and available executor. Without a candidate, the
+future fails with `No Dataset executor available`. A member can join the cluster
+before the service is announced. The application can check
+`node.serviceDirectory().targets(Datasets.SERVICE)` before the call.
 
-## Garanties de cette étape
+## Guarantees of this stage
 
-- Le comptage direct d’une map stable lit une partition à la fois, par pages.
-  Si le primaire ou sa génération change pendant la lecture, le moteur
-  écarte le total partiel et relit la partition dans le délai de l’opération.
-  Les écritures concurrentes peuvent modifier le résultat.
-- `count()` et `countAsync()` sur une map sans transformation ni publication
-  ne conservent ni plan ni résultat. En cas de perte du coordinateur, le
-  demandeur peut relancer cette lecture. `countTracked()` garde le suivi du job.
-- Les plans avec transformations, les échanges intermédiaires et les jobs
-  suivis utilisent le moteur Dataset. Seuls les membres annonçant Dataset
-  reçoivent ses tâches. Un membre équipé du seul module de calcul ne suffit pas.
-- La reprise des actions ordinaires suivies reste liée aux primaires équipés
-  du moteur. Pour une reprise indépendante du stockage, choisissez une des
-  actions ci-dessous au moment de la soumission.
+- The direct count of a stable map reads one partition at a time, by pages.
+  If the primary or its generation changes during the read, the engine
+  discards the partial total and reads the partition again within the operation timeout.
+  Concurrent writes can change the result.
+- `count()` and `countAsync()` on a map without transformation or publication
+  keep neither plan nor result. If the coordinator is lost, the
+  requester can run this read again. `countTracked()` keeps the tracking of the job.
+- Plans with transformations, intermediate exchanges and tracked jobs
+  use the Dataset engine. Only the members that announce Dataset
+  receive its tasks. A member with only the compute module is not enough.
+- The recovery of ordinary tracked actions stays tied to the primaries equipped
+  with the engine. For a recovery that does not depend on storage, choose one of the
+  actions below when you submit.
 
-## Reprendre un job après la perte de C
+## Resume a job after the loss of C
 
-Le module Dataset apporte aussi [legio-coordination](../legio-coordination/README.md).
-La reprise requiert des votants explicites et [`legio-raft`](../legio-raft/README.md)
-sur les quatre membres. Ajoutez-le au cœur sur A et B, qui stockent les données.
-Dataset l’apporte à l’exécution sur C et D. Ces deux membres
-activent Dataset et ne stockent aucune partition. A, B et D votent. Configurez
-les quatre membres avant le premier démarrage, chacun avec son propre identifiant.
+The Dataset module also brings [legio-coordination](../legio-coordination/README.md).
+Recovery requires explicit voters and [`legio-raft`](../legio-raft/README.md)
+on the four members. Add it to the core on A and B, which store the data.
+Dataset brings it at runtime on C and D. These two members
+enable Dataset and store no partition. A, B and D vote. Configure
+the four members before the first start, each with its own identifier.
 
 ```java
 var builder = LegioConfig.builder().nodeId(id).cpVoters("A", "B", "D");
 if (id.equals("C") || id.equals("D")) {
     builder.liteMember(true).service(Datasets.SERVICE);
 }
-// Compléter la découverte et les ports comme pour le cluster de maps.
+// Complete the discovery and the ports as for the maps cluster.
 ```
 
-Une fois les votants réunis et la réplication prête, soumettez sur C.
+Once the voters have met and replication is ready, submit on C.
 
 ```java
-var job = Datasets.on(c).fromMap("prix").countRecoverable("prix-2026-12-25");
-System.out.println(job.id());  // resume.prix-2026-12-25
+var job = Datasets.on(c).fromMap("prices").countRecoverable("prices-2026-12-25");
+System.out.println(job.id());  // resume.prices-2026-12-25
 ```
 
-L’appel retourne après réplication du plan au quorum des copies et validation
-de la soumission par une majorité des votants. Si C disparaît, D retrouve le job
-dans le registre et peut le reprendre sans intervention du demandeur. Pour lire
-le résultat sur D, réutilisez la même clé et le même plan.
+The call returns after the plan is replicated to the quorum of the copies and the
+submission is validated by a majority of the voters. If C disappears, D finds the job
+in the registry and can resume it without any action from the requester. To read
+the result on D, use the same key and the same plan again.
 
 ```java
-var suivi = Datasets.on(d).fromMap("prix").countRecoverable("prix-2026-12-25");
-long total = suivi.result().join();
-var etat = Datasets.on(d).job(suivi.id()).orElseThrow();
-System.out.println(etat.coordinator() + " / " + etat.mandate());
+var tracked = Datasets.on(d).fromMap("prices").countRecoverable("prices-2026-12-25");
+long total = tracked.result().join();
+var state = Datasets.on(d).job(tracked.id()).orElseThrow();
+System.out.println(state.coordinator() + " / " + state.mandate());
 ```
 
-- `countRecoverable` et `collectRecoverable` acceptent une clé stable de 1 à 128
-  lettres ASCII, chiffres, points, tirets ou tirets bas. Toute différence entre
-  les plans sérialisés pour une même clé entraîne un refus. Après un délai
-  dépassé à la soumission, réutilisez la clé pour lever le doute.
-- Sans majorité, sans candidat ou sans plan valide, la reprise attend. Une
-  nouvelle soumission sans configuration de votants est refusée. Le comptage
-  direct et les maps gardent leurs propres règles de disponibilité.
-- Utilisez des transformations pures et des sources relisibles. Les tâches
-  peuvent être rejouées et les lectures d’une map ne constituent pas un
-  instantané. Le mode ignore les caches locaux et ne fusionne pas les
-  accumulateurs du demandeur. Il exclut `publishing` et les écritures externes.
-- L’annulation de la future arrête uniquement l’attente locale. Les résultats
-  validés, les plans et les clés de reprise sont conservés sans expiration
-  automatique. Prévoyez leur stockage. Un plan écrit avant une interruption de
-  la soumission peut rester sans décision. Le nettoyage ne le supprime que
-  lorsqu’une décision permet d’exclure sa référence. La perte simultanée de toutes les JVM
-  sans persistance des données et du registre sort du périmètre.
+- `countRecoverable` and `collectRecoverable` accept a stable key of 1 to 128
+  ASCII letters, digits, dots, hyphens or underscores. Any difference between
+  the serialized plans for the same key leads to a refusal. After a
+  timeout on submission, use the key again to remove the doubt.
+- Without a majority, a candidate or a valid plan, recovery waits. A
+  new submission without configured voters is refused. The direct
+  count and the maps keep their own availability rules.
+- Use pure transformations and sources that can be read again. Tasks
+  can be replayed and the reads of a map are not a
+  snapshot. This mode ignores local caches and does not merge the
+  accumulators of the requester. It excludes `publishing` and external writes.
+- Canceling the future stops only the local wait. The validated
+  results, the plans and the recovery keys are kept without automatic
+  expiration. Plan for their storage. A plan written before an interruption of
+  the submission can stay without a decision. The cleanup deletes it only
+  when a decision makes it possible to rule out its reference. The simultaneous loss of all the JVMs
+  without persistence of the data and of the registry is out of scope.
 
-La [simulation](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedDatasetRecoveryTest.java)
-déplace le plan, coupe C, laisse D terminer puis ramène C avec son ancien mandat.
+The [simulation](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedDatasetRecoveryTest.java)
+moves the plan, cuts C off, lets D finish, then brings C back with its old mandate.
 
 ```shell
 ./gradlew :legio-coordination:test :legio-core:simTest --tests '*SimulatedDatasetRecoveryTest'

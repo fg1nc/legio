@@ -2,9 +2,9 @@
 
 With no published version tag, "./release minor" starts at 0.9.0 and prepares 0.9.1-SNAPSHOT.
 Before running it, merge the preparation pull request: version in gradle.properties, its section
-'## <version>' in CHANGELOG.md, appVersion in charts/legio/Chart.yaml and info.version in
-clients/openapi.yaml. A release candidate (--rc) is prepared the same way with X.Y.Z-RCn, and tagged
-vX.Y.Z-RCn; main then goes back to X.Y.Z-SNAPSHOT, and the final renames '## X.Y.Z-RCn' to '## X.Y.Z'.
+'## <version>' in docs/CHANGELOG.md and docs/CHANGELOG.fr.md, appVersion in charts/legio/Chart.yaml and
+info.version in clients/openapi.yaml. A release candidate (--rc) is prepared the same way with X.Y.Z-RCn, and tagged
+vX.Y.Z-RCn; main then goes back to X.Y.Z-SNAPSHOT, and the final renames '## X.Y.Z-RCn' to '## X.Y.Z' in both.
 """
 import argparse
 import json
@@ -15,6 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from notes import CHANGELOGS, section
 from versions import CANDIDATE, PARTS, VERSION, current_version, format_version, plan, with_version
 
 # The checks the merge queue requires. They ran on this very commit before it reached main, where `build`
@@ -64,10 +65,9 @@ def check_ready(revision, release):
     current = current_version(content(revision, "gradle.properties"))
     if current != release:
         raise ValueError(f"origin/main is at {current}: merge the pull request that sets version={release} first")
-    # Same section as the one release.yml publishes.
-    section = re.search(rf"(?ms)^## {re.escape(release)}\r?$(.*?)(?=^## |\Z)", content(revision, "CHANGELOG.md"))
-    if not section or not section[1].strip():
-        raise ValueError(f"CHANGELOG.md has no notes under '## {release}'")
+    for path in CHANGELOGS:
+        if not section(content(revision, path), release):
+            raise ValueError(f"{path} has no notes under '## {release}'")
     # The chart's own version is set by helm package in release.yml.
     for path, pattern in (
         ("charts/legio/Chart.yaml", r'(?m)^appVersion:[ \t]*"?([^"\s]+)"?[ \t]*\r?$'),

@@ -254,7 +254,7 @@ La démo [`sql-parquet`](https://github.com/fg1nc/legio/blob/main/legio-examples
    détient, puis les résultats partiels sont réunis par ville.
 3. **Comparer.** La même requête, lancée directement sur le fichier, donne le même résultat.
 
-Pour choisir entre les deux, voir [charger ou interroger le fichier](../../legio-sql/README.md#charger-un-fichier-parquet-ou-linterroger-directement).
+Pour choisir entre les deux, voir [charger ou interroger le fichier](../../legio-sql/README.fr.md#charger-un-fichier-parquet-ou-linterroger-directement).
 
 ## CPython et Arrow
 
@@ -279,7 +279,7 @@ Importez le dépôt comme projet Gradle dans votre IDE et ouvrez par exemple
 Demandez la documentation rapide sur `range`, `filter` ou `take` pour voir les bornes,
 le moment où le calcul est lancé et les données renvoyées.
 
-Dans un projet externe, importez la [dépendance Gradle](../../REFERENCE.fr.md#dépendance-gradle-et-publication)
+Dans un projet externe, importez la [dépendance Gradle](../REFERENCE.fr.md#dépendance-gradle-et-publication)
 et téléchargez les sources ou la Javadoc **de la même version** dans l’IDE. Le module
 `io.fginc.legio:legio` fournit les deux archives. Pour lancer vos propres lambdas, suivez le
 [guide de calcul](../guides/compute.fr.md) pour autoriser leurs classes sur les membres.

@@ -32,7 +32,7 @@ of `GET /metrics`. They include the cumulative CPU time and do not change the me
 ## Collection and rights
 
 The browser contacts only the service that gave it the page. The route
-`GET /api/observatory/jvm?member=<uuid>&generation=<génération>` requires the operator
+`GET /api/observatory/jvm?member=<uuid>&generation=<generation>` requires the operator
 rights of the server or the session of the local console. It disappears from the
 server with `LEGIO_UI=false`. The console asks the live member for the measurements
 over the cluster transport, as for the storage statistics. It

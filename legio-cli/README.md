@@ -1,62 +1,66 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-cli
 
-Pour créer une autorité, inviter un membre ou retirer son accès, voir
-[Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et `legio cluster --help`.
-Ces commandes s’exécutent hors du shell. L’administration utilise le registre local
-de l’autorité. Seul `join` s’adresse au service d’admission HTTPS.
+[Français](README.fr.md)
 
-La commande `legio` interroge un [serveur](../legio-server/README.md) par HTTP, sans rejoindre
-le cluster. Donnez une commande pour l'exécuter une fois ou lancez `legio` pour ouvrir un shell.
-Le lanceur [`legio-console`](../legio-console/README.md) rejoint le cluster et exécute les mêmes
-commandes sur son propre nœud.
+To create an authority, invite a member or remove its access, see
+[Trusted Nodes](../docs/guides/trusted-nodes.md) and `legio cluster --help`.
+These commands run outside the shell. Administration uses the local registry
+of the authority. Only `join` talks to the HTTPS admission service.
 
-Le module `io.fginc.legio.cli` contient les commandes partagées. Il dépend de
-[`legio-nuntius`](../legio-nuntius/README.md) pour HTTP, de Gson pour les diagnostics JSON,
-de [`legio-render`](../legio-render/README.md) à l’exécution pour les sorties,
-de Picocli pour les arguments et de JLine pour le terminal. Le jar JLine
-fournit les métadonnées GraalVM de ses fournisseurs de terminal. Le module est publié avec
-`legio-console` pour que les applications puissent résoudre cette dépendance. Pour utiliser la
-commande seule, installez le script ou le binaire natif ci-dessous.
+The `legio` command queries a [server](../legio-server/README.md) over HTTP, without joining
+the cluster. Give a command to run it once, or start `legio` to open a shell.
+The [`legio-console`](../legio-console/README.md) launcher joins the cluster and runs the same
+commands on its own node.
 
-## Installer
+The `io.fginc.legio.cli` module contains the shared commands. It depends on
+[`legio-nuntius`](../legio-nuntius/README.md) for HTTP, on Gson for the JSON diagnostics,
+on [`legio-render`](../legio-render/README.md) at run time for the output,
+on Picocli for the arguments and on JLine for the terminal. The JLine jar
+provides the GraalVM metadata of its terminal providers. The module is published with
+`legio-console` so that applications can resolve this dependency. To use the
+command alone, install the script or the native binary below.
 
-```bash
-./gradlew devInstall                    # JVM : relie build/install/legio/bin/legio dans ~/.local/bin
-./gradlew :legio-cli:installDist        # JVM seul : legio-cli/build/install/legio/bin/legio
-```
-
-Binaire natif, avec une GraalVM qui a `native-image` (25 ou plus récente) ; Gradle tourne sur
-n'importe quel JDK 25+, la GraalVM n'est désignée que par `GRAALVM_HOME`. Pour l'installer avec
-[sdkman](https://sdkman.io) sans en faire le JDK par défaut :
+## Install
 
 ```bash
-sdk list java | grep -i graalce          # versions GraalVM CE disponibles
-sdk install java 25.2.4-graalce          # une 25.x ou plus récente ; répondre n à « set as default »
-export GRAALVM_HOME=~/.sdkman/candidates/java/25.2.4-graalce   # dans ~/.zshrc pour la garder
+./gradlew devInstall                    # JVM: links build/install/legio/bin/legio into ~/.local/bin
+./gradlew :legio-cli:installDist        # JVM only: legio-cli/build/install/legio/bin/legio
 ```
 
-Puis (environ 1 min 20, 2 Go de mémoire) :
+For the native binary, you need a GraalVM that has `native-image` (25 or later). Gradle runs on
+any JDK 25+, and only `GRAALVM_HOME` points to the GraalVM. To install it with
+[sdkman](https://sdkman.io) without making it the default JDK:
 
 ```bash
-./gradlew devInstall -Pnative           # compile et relie le binaire natif comme commande legio,
-                                        # et legio-server et legio-console avec leur propre Java
-./gradlew :legio-cli:nativeCompile      # ou compile seulement : legio-cli/build/native/nativeCompile/legio
+sdk list java | grep -i graalce          # available GraalVM CE versions
+sdk install java 25.2.4-graalce          # a 25.x or later; answer n to "set as default"
+export GRAALVM_HOME=~/.sdkman/candidates/java/25.2.4-graalce   # in ~/.zshrc to keep it
 ```
 
-Sans `-Pnative`, `devInstall` remet les scripts JVM. Sous Linux, `native-image` demande aussi un
-compilateur C (`gcc`, paquets `build-essential` et `zlib1g-dev` sous Debian/Ubuntu) ; sous macOS,
-les outils en ligne de commande de Xcode (`xcode-select --install`).
+Then (about 1 min 20 s, 2 GB of memory):
 
-Sans `GRAALVM_HOME`, le plugin prend le `native-image` de `JAVA_HOME`. Le build ordinaire
-(`./gradlew build`) ne lance jamais `native-image` et ne demande pas de GraalVM. Le binaire vise
-toute machine de son architecture (`-march=compatibility`) ; il ne se compile que pour la plateforme
-où il est construit. Les releases GitHub joignent `legio-<version>-<os>-<arch>[.exe]` pour macOS
-arm64, Linux x64 et arm64, Windows x64.
+```bash
+./gradlew devInstall -Pnative           # compiles the native binary and links it as the legio command,
+                                        # and legio-server and legio-console with their own Java
+./gradlew :legio-cli:nativeCompile      # or only compiles: legio-cli/build/native/nativeCompile/legio
+```
+
+Without `-Pnative`, `devInstall` puts the JVM scripts back. On Linux, `native-image` also needs a
+C compiler (`gcc`, packages `build-essential` and `zlib1g-dev` on Debian/Ubuntu); on macOS,
+it needs the Xcode command line tools (`xcode-select --install`).
+
+Without `GRAALVM_HOME`, the plugin takes the `native-image` of `JAVA_HOME`. The ordinary build
+(`./gradlew build`) never runs `native-image` and needs no GraalVM. The binary targets
+any machine of its architecture (`-march=compatibility`); it compiles only for the platform
+where it is built. The GitHub releases include `legio-<version>-<os>-<arch>[.exe]` for macOS
+arm64, Linux x64 and arm64, and Windows x64.
 
 ## Shell
 
-Lancez `legio` ou `legio shell`. Pour joindre un autre nœud, indiquez par exemple
-`legio --server http://localhost:8081 shell`. Le serveur et le jeton sont fixés au lancement.
+Run `legio` or `legio shell`. To reach another node, use for example
+`legio --server http://localhost:8081 shell`. The server and the token are set at launch.
 
 ```text
 legio> use cities
@@ -70,79 +74,79 @@ France
 legio:cities> quit
 ```
 
-- Sans sélection, indiquez la map dans chaque `put`, `get` ou `del`. Après `use`, une map explicite
-  s'applique à la commande seule. Entourez les valeurs de plusieurs mots de guillemets doubles.
-- Tab complète les commandes et les noms de maps lisibles renvoyés par le serveur. Commencez par
-  un guillemet pour un nom contenant des espaces. Une map nouvelle peut être saisie directement.
-- Les flèches et Ctrl-R parcourent l'historique partagé dans `~/.legio_history`. Les lignes contenant
-  `--token` en sont exclues. Les valeurs tapées dans `put` peuvent y figurer. Sur POSIX, JLine crée ce
-  fichier avec les droits `0600`. Si le fichier est accessible au groupe ou aux autres, ou si le
-  chemin est un lien symbolique, l’historique de la session reste en mémoire et un avertissement
-  le dit une fois sur la sortie d'erreur (`History not saved: ~/.legio_history is readable or
-  writable by others (chmod 600 to save it again).`). Le fichier existant et ses permissions restent
-  inchangés.
-- `help` liste les commandes et `help get` donne la syntaxe de `get`. Ctrl-C efface la ligne.
-  Ctrl-D, `exit` ou `quit` termine la session.
-- Avec une entrée redirigée, les commandes s'enchaînent sans invite ni historique. Les erreurs
-  n'arrêtent pas la lecture. La dernière commande non vide fixe le code de sortie, y compris
-  `quit` qui renvoie 0. Le raccourci `put … -` est réservé au mode ponctuel.
+- Without a selection, name the map in each `put`, `get` or `del`. After `use`, an explicit map
+  applies to that command only. Put values of several words in double quotes.
+- Tab completes the commands and the names of the readable maps that the server returns. Start with
+  a quote for a name that contains spaces. You can type a new map directly.
+- The arrow keys and Ctrl-R go through the history shared in `~/.legio_history`. Lines that contain
+  `--token` are left out. Values typed in `put` can appear in it. On POSIX, JLine creates this
+  file with the permissions `0600`. If the group or others can access the file, or if the
+  path is a symbolic link, the session history stays in memory and a warning
+  says so once on standard error (`History not saved: ~/.legio_history is readable or
+  writable by others (chmod 600 to save it again).`). The existing file and its permissions do not
+  change.
+- `help` lists the commands and `help get` gives the syntax of `get`. Ctrl-C clears the line.
+  Ctrl-D, `exit` or `quit` ends the session.
+- With redirected input, the commands follow each other without a prompt or history. Errors
+  do not stop the reading. The last non-empty command sets the exit code, including
+  `quit`, which returns 0. The `put … -` shortcut is reserved for one-shot mode.
 
 ```bash
 printf 'use cities\nput FR Paris\nget FR\n' | legio shell
 ```
 
-## Structures distribuées
+## Distributed structures
 
-Ces commandes utilisent toujours le nom indiqué, même après `use`. Elles acceptent `--json`
-et s'exécutent de la même façon sur le membre embarqué et par HTTP.
+These commands always use the name you give, even after `use`. They accept `--json`
+and run the same way on the embedded member and over HTTP.
 
 ```bash
 legio counter add ventes 8
 legio counter add ventes -2       # 6
 legio counter get ventes
-legio set add tags bleu
-legio set list tags --json        # ["bleu"]
-legio set remove tags bleu
-legio queue offer jobs "lot 42"   # true
-legio queue peek jobs             # lot 42
+legio set add tags blue
+legio set list tags --json        # ["blue"]
+legio set remove tags blue
+legio queue offer jobs "batch 42" # true
+legio queue peek jobs             # batch 42
 legio queue size jobs             # 1
-legio queue poll jobs --wait 5    # retire lot 42, attend au plus 5 s si nécessaire
-legio topic publish actu "ouvert" --capacity 128
+legio queue poll jobs --wait 5    # removes batch 42, waits at most 5 s if needed
+legio topic publish actu "open" --capacity 128
 legio id
 ```
 
-| Commande | Résultat |
+| Command | Result |
 |---|---|
-| `counter add <nom> <delta>`, `counter get <nom>` | Nouvelle valeur après ajout d'un entier signé sur 64 bits, ou valeur locale actuelle |
-| `set add <nom> <texte>`, `set remove <nom> <texte>` | `true` si l'ensemble local a changé |
-| `set list <nom>` | Éléments triés, un par ligne ou tableau JSON |
-| `queue offer <nom> <texte>` | `true` si l'élément entre dans la file, `false` si elle est pleine |
-| `queue peek <nom>`, `queue poll <nom> [--wait <secondes>]` | Premier élément, conservé par `peek` et retiré par `poll`. Attente de 0 à 300 secondes, zéro par défaut |
-| `queue size <nom>` | Nombre d'éléments |
-| `topic publish <nom> <texte>` | Numéro du message, à partir de zéro |
-| `id` | Identifiant triable, strictement croissant sur un même membre |
+| `counter add <name> <delta>`, `counter get <name>` | New value after adding a signed 64-bit integer, or current local value |
+| `set add <name> <text>`, `set remove <name> <text>` | `true` if the local set changed |
+| `set list <name>` | Sorted items, one per line or as a JSON array |
+| `queue offer <name> <text>` | `true` if the item enters the queue, `false` if the queue is full |
+| `queue peek <name>`, `queue poll <name> [--wait <seconds>]` | First item, kept by `peek` and removed by `poll`. Wait of 0 to 300 seconds, zero by default |
+| `queue size <name>` | Number of items |
+| `topic publish <name> <text>` | Number of the message, starting from zero |
+| `id` | Sortable identifier, strictly increasing on one member |
 
-Réservez les files, les ensembles et les topics de la console aux chaînes de caractères.
-Le compteur et l'ensemble convergent entre membres après une coupure. La capacité de la file
-(2147483647 par défaut, comme `Legio.queue(nom)`) ou du topic (128) se fixe au premier accès,
-y compris une consultation de file. Pour la changer à la création, ajoutez `--capacity 32`
-à chaque commande portant sur cette structure. Le cœur refuse une capacité différente.
-Chaque modification transfère tout le contenu. Utilisez de petits volumes.
+Use the queues, sets and topics of the console for strings only.
+The counter and the set converge between members after a network partition. The capacity of the queue
+(2147483647 by default, like `Legio.queue(name)`) or of the topic (128) is set at the first access,
+even if that access only reads the queue. To change it at creation, add `--capacity 32`
+to each command on that structure. The core refuses a different capacity.
+Each modification transfers the whole content. Use small volumes.
 
-Sur file vide, `peek` et `poll` renvoient le code 1, avec sortie vide ou `null` en JSON.
-Une chaîne vide dans la file donne le code 0. Le délai réseau s'ajoute à celui de `poll`.
-Si la connexion coupe pendant une écriture ou un retrait, l'opération a pu aboutir.
-Le serveur exige le droit `rw` pour `poll`, `offer`, les modifications et la publication.
-Pour les détails, voir les [routes HTTP](../legio-server/README.md#structures-distribuées).
+On an empty queue, `peek` and `poll` return code 1, with empty output or `null` in JSON.
+An empty string in the queue gives code 0. The network delay adds to that of `poll`.
+If the connection drops during a write or a removal, the operation may have succeeded.
+The server requires the `rw` right for `poll`, `offer`, modifications and publishing.
+For the details, see the [HTTP routes](../legio-server/README.md#distributed-structures).
 
-## Événements en direct
+## Live events
 
-Lancez une écoute dans un terminal et écrivez depuis un autre. Ctrl-C arrête l’écoute.
-Dans le shell interactif, vous retrouvez l’invite et la sélection de map.
+Start listening in one terminal and write from another. Ctrl-C stops listening.
+In the interactive shell, you get back the prompt and the map selection.
 
 ```bash
 legio watch cities FR --json
-# Dans un autre terminal
+# In another terminal
 legio put cities FR Paris
 legio put cities FR Lyon
 legio del cities FR
@@ -154,73 +158,73 @@ legio del cities FR
 {"type":"REMOVED","key":"FR","oldValue":"Lyon","newValue":null}
 ```
 
-- `watch <map> [clé]` suit les changements futurs d’une map partitionnée, y compris les expirations
-  et évictions. Après `use cities`, `watch` seul suit toute la map. Avec un argument, il désigne
-  toujours une map. Les clés et les valeurs doivent être des chaînes.
-- `subscribe <topic> [--capacity N]` lit les messages encore disponibles, puis les suivants.
-  Essayez `legio subscribe actu` et `legio topic publish actu "ouvert"`. Utilisez la capacité
-  du topic (128 par défaut). Chaque nouvelle commande reprend au plus ancien message conservé.
-- `--json` produit un objet par ligne. Le message numéro 0 donne par exemple
-  `{"type":"MESSAGE","sequence":0,"message":"ouvert"}`. Les retours à la ligne sont échappés.
+- `watch <map> [key]` follows the future changes of a partitioned map, including expirations
+  and evictions. After `use cities`, `watch` alone follows the whole map. With one argument, that argument
+  is always a map. Keys and values must be strings.
+- `subscribe <topic> [--capacity N]` reads the messages still available, then the next ones.
+  Try `legio subscribe actu` and `legio topic publish actu "open"`. Use the capacity
+  of the topic (128 by default). Each new command starts again at the oldest retained message.
+- `--json` produces one object per line. Message number 0 gives for example
+  `{"type":"MESSAGE","sequence":0,"message":"open"}`. Line breaks are escaped.
 
-Pendant une même commande, le client HTTP se reconnecte après une coupure. Un topic reprend
-au message suivant. Si des messages ont été écrasés, `EventsLost` indique combien, puis la
-lecture continue. Pour une map, chaque reconnexion signale une perte possible car les événements
-ne sont pas rejouables. Relisez la clé avec `get` ou la map avec `list` pour actualiser votre état.
-La valeur -1 indique une partition ou un nombre inconnu. Voir le [protocole SSE](../legio-server/README.md#événements-en-direct).
+During one command, the HTTP client reconnects after a disconnection. A topic resumes at the next message. If
+messages were overwritten, `EventsLost` says how many, then the reading continues. For a map, each reconnection
+reports a possible loss because the events cannot be replayed. Read the key again with `get` or the map with `list`
+to refresh your state. The value -1 means an unknown partition or number. See the [SSE
+protocol](../legio-server/README.md#live-events).
 
-## Mode ponctuel
+## One-shot mode
 
 ```bash
 export LEGIO_SERVER=http://192.168.0.10:8080
 legio put cities FR Paris
 legio get cities FR                     # Paris
-echo Zürich | legio put cities CH -     # valeur lue sur l'entrée standard
+echo Zürich | legio put cities CH -     # value read from standard input
 legio del cities FR
-legio info                              # état du cluster en tableau ; --json pour le JSON de /info
-legio apps                              # applications déployées ; --json pour le JSON
-legio undeploy billing-v1               # retire une application (code 1 si inconnue)
-legio backup nightly                    # sauvegarde les maps persistantes sous LEGIO_BACKUP_DIR du serveur
-legio restore nightly                   # restaure cette sauvegarde
-legio get cities XX || echo "absente ($?)"
+legio info                              # cluster state as a table; --json for the JSON of /info
+legio apps                              # deployed applications; --json for JSON
+legio undeploy billing-v1               # removes an application (code 1 if unknown)
+legio backup nightly                    # backs up the persistent maps under LEGIO_BACKUP_DIR of the server
+legio restore nightly                   # restores this backup
+legio get cities XX || echo "missing ($?)"
 ```
 
-| Commande | Effet | Sortie standard |
+| Command | Effect | Standard output |
 |---|---|---|
-| `put <map> <clé> <valeur>` | écrit la valeur ; `-` la lit sur l'entrée standard | rien |
-| `get <map> <clé>` | lit la valeur | la valeur et un saut de ligne |
-| `del <map> <clé>` | supprime l'entrée | rien |
-| `info [--json]` | état du cluster (`GET /info`, jeton opérateur si l'authentification est active) | tableau texte, ou JSON |
-| `apps [--json]` | applications déployées (`GET /applications`, jeton opérateur si l'authentification est active) | tableau `ID CLASSES BYTES DEPLOYED`, rien sans application ; ou JSON |
-| `undeploy <id>` | retire une application (`DELETE /applications/<id>`, jeton opérateur) | rien |
-| `backup [nom]` | sauvegarde les maps persistantes sous `LEGIO_BACKUP_DIR` du serveur interrogé (`POST /cluster/persistence/backup`, jeton opérateur) ; nom par défaut `backup-<heure UTC>` | résumé ou JSON avec `--json` |
-| `restore <nom>` | restaure une sauvegarde de ce répertoire (`POST /cluster/persistence/restore`, jeton opérateur) | résumé ou JSON avec `--json` |
-| `help`, `-h`, `--help` | aide | l'aide |
-| `--version`, `-V` | édition, version, date de build, JVM ou exécutable natif, système | `legio <version>`, puis la bannière |
+| `put <map> <key> <value>` | writes the value; `-` reads it from standard input | nothing |
+| `get <map> <key>` | reads the value | the value and a line break |
+| `del <map> <key>` | deletes the entry | nothing |
+| `info [--json]` | cluster state (`GET /info`, operator token if authentication is on) | text table, or JSON |
+| `apps [--json]` | deployed applications (`GET /applications`, operator token if authentication is on) | `ID CLASSES BYTES DEPLOYED` table, nothing without an application; or JSON |
+| `undeploy <id>` | removes an application (`DELETE /applications/<id>`, operator token) | nothing |
+| `backup [name]` | backs up the persistent maps under `LEGIO_BACKUP_DIR` of the queried server (`POST /cluster/persistence/backup`, operator token); default name `backup-<UTC time>` | summary, or JSON with `--json` |
+| `restore <name>` | restores a backup from this directory (`POST /cluster/persistence/restore`, operator token) | summary, or JSON with `--json` |
+| `help`, `-h`, `--help` | help | the help |
+| `--version`, `-V` | edition, version, build date, JVM or native executable, system | `legio <version>`, then the banner |
 
-`legio help put` ou `legio put --help` liste les arguments et les options d'une commande.
+`legio help put` or `legio put --help` lists the arguments and the options of a command.
 
-Les options vont avant ou après la commande ; `--option valeur` ou `--option=valeur`. `--` termine les
-options : `legio put m k -- -5` écrit `-5`. Seul le résultat va sur la sortie standard ; une erreur
-est une ligne `legio: …` sur la sortie d'erreur.
+Options go before or after the command; `--option value` or `--option=value`. `--` ends the
+options: `legio put m k -- -5` writes `-5`. Only the result goes to standard output; an error
+is a `legio: …` line on standard error.
 
-**Valeurs.** Texte UTF-8, quelle que soit la locale. `get` ajoute un saut de ligne final (comme
-l'API HTTP) ; `put -` lit l'entrée standard jusqu'au bout et retire un seul saut de ligne final
-(`\n` ou `\r\n`). Ainsi `echo Paris | legio put m k -` écrit `Paris`, et `legio get a k | legio put b
-k -` copie une valeur telle quelle, saut de ligne final compris. Pour écrire une valeur qui finit par
-un saut de ligne depuis l'entrée standard, ajoutez-en un second.
+**Values.** UTF-8 text, whatever the locale. `get` adds a final line break (like
+the HTTP API); `put -` reads standard input to the end and removes a single final line break
+(`\n` or `\r\n`). So `echo Paris | legio put m k -` writes `Paris`, and `legio get a k | legio put b
+k -` copies a value as is, including its final line break. To write a value that ends with
+a line break from standard input, add a second one.
 
-Lorsque la sortie va vers un terminal, les caractères de contrôle des valeurs sont affichés sous
-forme visible, par exemple `\u001b` pour Échap : `get` (sauts de ligne compris), et aussi `list`,
-`keys`, `query`, `queue poll` et `peek`, `set list`, `cat`, `watch` et `subscribe` (sauts de ligne
-et tabulations gardés). Une valeur stockée ne peut donc ni déplacer le curseur, ni renommer la
-fenêtre, ni écrire dans le presse-papiers. Cette protection vaut aussi si l’entrée est redirigée.
-Une sortie vers un fichier ou un tube conserve le texte original.
+When the output goes to a terminal, the control characters of the values are shown in
+visible form, for example `\u001b` for Escape: in `get` (line breaks included), and also in `list`,
+`keys`, `query`, `queue poll` and `peek`, `set list`, `cat`, `watch` and `subscribe` (line breaks
+and tabs kept). So a stored value cannot move the cursor, rename the
+window or write to the clipboard. This protection also applies if the input is redirected.
+Output to a file or a pipe keeps the original text.
 
 ## Maps
 
-Les mêmes commandes fonctionnent en HTTP et sur un membre embarqué. Dans cet exemple,
-la deuxième insertion laisse la valeur initiale en place. Le remplacement suivant réussit.
+The same commands work over HTTP and on an embedded member. In this example,
+the second insertion leaves the initial value in place. The replacement that follows succeeds.
 
 ```bash
 legio put cities FR Paris --ttl 60 --consistency ONE
@@ -237,63 +241,63 @@ legio get cities FR --replicated          # Tours
 legio get cities FR                       # Lyon
 ```
 
-- `use cities` permet ensuite `stats`, `size`, `list`, `keys`, `contains FR` ou `replace FR Lille`.
-  Pour filtrer `keys` ou `list`, indiquez le nom puis le motif, même après `use`. Un argument
-  seul désigne toujours la map. Le motif est une sous-chaîne de la clé, sans distinction de casse.
-- Les pages sont triées par clé et commencent à `--offset 0`. La limite par défaut est 50,
-  réglable de 1 à 500. Chaque page relit la map entière. En cas de modifications entre deux
-  appels, une clé peut manquer ou réapparaître. Les maps partitionnées affichent une description
-  des objets et signalent les valeurs chiffrées. Utilisez des chaînes pour les opérations par clé.
-- `maps` donne les statistiques des maps partitionnées visibles et connues du cluster.
-  Une map vide peut en être absente. `stats` détaille les compteurs cumulés sur les membres.
-- `put --ttl` prend un nombre entier de secondes de 0 à 2147483647. Zéro désactive
-  l'expiration. Sans option, la durée de la map s'applique, y compris pour `replace`.
-  `putIfAbsent` insère si la clé est absente, `replace` écrit si elle est présente.
-  Chacun affiche `true` si l'écriture a eu lieu et `false` sinon, avec le code 0 dans les deux cas.
-- `--consistency ONE|QUORUM|ALL|AVAILABLE` vaut pour une seule commande parmi `put`, `get`, `del`,
-  `contains`, `putIfAbsent` et `replace`. Après une erreur de réplication, vérifiez l'état
-  avant de réessayer car certaines copies peuvent déjà avoir accepté l'écriture.
-- `--replicated` vise la copie locale d'une map répliquée distincte de la map partitionnée
-  du même nom. La propagation est asynchrone. Utilisez des chaînes et les commandes
-  `put`, `get`, `del`, `contains`, `size`, `keys`, `list` ou `clear`, sans durée ni cohérence.
-- **`clear cities` supprime toutes les entrées** de la map désignée. En HTTP avec
-  authentification, seul l'opérateur peut le faire. Le préfixe `__legio` est réservé.
-- `--json` produit un document par commande. Pour les pages, `matched`, `offset` et `limit`
-  accompagnent `keys` ou `entries`. Pour `get`, la valeur est une chaîne JSON. `put`, `del`
-  et `clear` renvoient `true` en cas de succès. Une clé absente pour `get` ou `del` donne
-  `null` et le code 1.
+- After `use cities`, you can type `stats`, `size`, `list`, `keys`, `contains FR` or `replace FR Lille`.
+  To filter `keys` or `list`, give the name then the pattern, even after `use`. A single
+  argument is always the map. The pattern is a substring of the key, case-insensitive.
+- Pages are sorted by key and start at `--offset 0`. The default limit is 50,
+  and you can set it from 1 to 500. Each page rereads the whole map. If the map changes between two
+  calls, a key can be missing or appear again. Partitioned maps show a description
+  of the objects and flag the encrypted values. Use strings for the operations by key.
+- `maps` gives the statistics of the visible partitioned maps that the cluster knows.
+  An empty map can be absent from it. `stats` details the counters added up over the members.
+- `put --ttl` takes a whole number of seconds from 0 to 2147483647. Zero turns
+  expiration off. Without the option, the duration of the map applies, including for `replace`.
+  `putIfAbsent` inserts if the key is absent, `replace` writes if it is present.
+  Each one prints `true` if the write took place and `false` otherwise, with code 0 in both cases.
+- `--consistency ONE|QUORUM|ALL|AVAILABLE` applies to a single command among `put`, `get`, `del`,
+  `contains`, `putIfAbsent` and `replace`. After a replication error, check the state
+  before you retry, because some copies may already have accepted the write.
+- `--replicated` targets the local copy of a replicated map, separate from the partitioned map
+  of the same name. Propagation is asynchronous. Use strings and the commands
+  `put`, `get`, `del`, `contains`, `size`, `keys`, `list` or `clear`, without a duration or a consistency level.
+- **`clear cities` deletes all the entries** of the named map. Over HTTP with
+  authentication, only the operator can do it. The `__legio` prefix is reserved.
+- `--json` produces one document per command. For pages, `matched`, `offset` and `limit`
+  come with `keys` or `entries`. For `get`, the value is a JSON string. `put`, `del`
+  and `clear` return `true` on success. An absent key for `get` or `del` gives
+  `null` and code 1.
 
-## Codes de sortie
+## Exit codes
 
-| Code | Sens |
+| Code | Meaning |
 |---|---|
-| `0` | fait |
-| `1` | clé absente (`get`, `del`) ou application inconnue (`undeploy`) ; sortie vide par défaut |
-| `2` | ligne de commande invalide, ou entrée standard illisible ou hors UTF-8 ; le serveur n'est pas contacté |
-| `3` | serveur injoignable, erreur du serveur ou diagnostic incomplet hors refus du jeton |
-| `4` | jeton refusé : absent ou inconnu (401), ou sans le droit (403) |
-| `5` | `doctor` a terminé ses contrôles et détecté au moins une anomalie |
-| `6` | `job result` : le calcul a échoué ou a été annulé et n’a pas de résultat ; son erreur va sur la sortie d’erreur |
-| `7` | `workflow check` et `workflow submit` : le fichier ou une valeur est à corriger ; rien n’est lancé |
+| `0` | done |
+| `1` | absent key (`get`, `del`) or unknown application (`undeploy`); empty output by default |
+| `2` | invalid command line, or standard input that is unreadable or not UTF-8; the server is not contacted |
+| `3` | unreachable server, server error or incomplete diagnostic, apart from a refused token |
+| `4` | token refused: absent or unknown (401), or without the right (403) |
+| `5` | `doctor` finished its checks and found at least one anomaly |
+| `6` | `job result`: the computation failed or was canceled and has no result; its error goes to standard error |
+| `7` | `workflow check` and `workflow submit`: the file or a value must be corrected; nothing is started |
 
 ## Configuration
 
-| Option | Variable | Défaut | Rôle |
+| Option | Variable | Default | Role |
 |---|---|---|---|
-| `--server <url>` | `LEGIO_SERVER` | `http://localhost:8080` | API HTTP d'un nœud, `http://` ou `https://` |
-| `--token-file <fichier>` | `LEGIO_TOKEN`, sinon le fichier `LEGIO_TOKEN_FILE` | aucun | fichier du jeton envoyé en `Authorization: Bearer`. Vers une autre machine en `http://`, la CLI avertit que le jeton passe en clair : utilisez HTTPS |
-| `--token <jeton>` | | | le jeton lui-même, visible des autres utilisateurs (`ps`) : préférez `--token-file` ou les variables |
+| `--server <url>` | `LEGIO_SERVER` | `http://localhost:8080` | HTTP API of a node, `http://` or `https://` |
+| `--token-file <file>` | `LEGIO_TOKEN`, otherwise the file `LEGIO_TOKEN_FILE` | none | file of the token sent as `Authorization: Bearer`. To another machine over `http://`, the CLI warns that the token travels in clear text: use HTTPS |
+| `--token <token>` | | | the token itself, visible to other users (`ps`): prefer `--token-file` or the variables |
 
-L'option l'emporte sur la variable ; une variable vide compte comme absente. Délais de Nuntius :
-5 s de connexion, 30 s par requête, 2 s pour la complétion. En HTTPS, le certificat du serveur doit être reconnu par les
-autorités du JDK (ou du binaire natif, qui embarque celles de la GraalVM de construction).
+The option wins over the variable; an empty variable counts as absent. Nuntius timeouts:
+5 s to connect, 30 s per request, 2 s for completion. Over HTTPS, the server certificate must be recognized by the
+authorities of the JDK (or of the native binary, which embeds those of the GraalVM that built it).
 
-## Voir aussi
+## See also
 
-[Référence](../REFERENCE.fr.md#ligne-de-commande) · [`legio-nuntius`](../legio-nuntius/README.md) ·
-[`legio-server`](../legio-server/README.md) (API HTTP, jetons et droits)
+[Reference](../docs/REFERENCE.md#command-line) · [`legio-nuntius`](../legio-nuntius/README.md) ·
+[`legio-server`](../legio-server/README.md) (HTTP API, tokens and rights)
 
-## Requêtes et index
+## Queries and indexes
 
 ```sh
 legio query cities "this='Paris' or __key=DE" --select __key,this --json
@@ -304,27 +308,27 @@ legio index list orders
 legio index drop orders cost
 ```
 
-Dans le shell, `use orders` permet d’omettre la map pour `query`. Les comparaisons
-`=`, `!=`, `<`, `<=`, `>`, `>=` acceptent nombres, booléens et chaînes (apostrophes pour les
-espaces ou les chaînes numériques). Un littéral décimal (`1.10`) garde sa valeur exacte : il
-correspond à un `BigDecimal("1.10")`, et `9007199254740993.0` au seul `long` 9007199254740993. Face à
-un `double` (ou un `float`, élargi en `double`), il est d’abord arrondi au `double` le plus proche, comme
-`Double.parseDouble` : `amount=0.1` trouve le `double` 0.1, et `this<0.3` exclut le `double` 0.3, comme
-`==` et `<` en Java. Un `long` reste comparé exactement, même à un `double`. `and` est prioritaire
-sur `or`, sans parenthèses, 32 conditions maximum.
-`__key` et `this` désignent la clé et la valeur. Les chemins traversent les clés de Map et les composants
-de records. Les classes doivent être disponibles sur les nœuds. Une chaîne JSON reste du texte.
-La projection se fait sur le nœud qui reçoit les entrées, en mémoire. Les objets complexes sont rendus par
-`toString`. Pour les gros volumes, préférer les agrégations distribuées `count`, `sum:champ` (double),
-`avg:champ`, `min:champ`, `max:champ`. Sans agrégat, `--group-by` compte par groupe.
+In the shell, `use orders` lets you omit the map for `query`. The comparisons
+`=`, `!=`, `<`, `<=`, `>`, `>=` accept numbers, booleans and strings (single quotes for
+spaces or numeric strings). A decimal literal (`1.10`) keeps its exact value: it
+matches a `BigDecimal("1.10")`, and `9007199254740993.0` matches only the `long` 9007199254740993. Against
+a `double` (or a `float`, widened to `double`), it is first rounded to the nearest `double`, like
+`Double.parseDouble`: `amount=0.1` finds the `double` 0.1, and `this<0.3` excludes the `double` 0.3, like
+`==` and `<` in Java. A `long` is still compared exactly, even with a `double`. `and` takes precedence
+over `or`, without parentheses, 32 conditions maximum.
+`__key` and `this` are the key and the value. Paths go through the keys of a Map and the components
+of records. The classes must be available on the nodes. A JSON string stays text.
+The projection takes place on the node that receives the entries, in memory. Complex objects are rendered with
+`toString`. For large volumes, prefer the distributed aggregations `count`, `sum:field` (double),
+`avg:field`, `min:field`, `max:field`. Without an aggregate, `--group-by` counts per group.
 
-L’opérateur peut ajouter un index `hash` (défaut) ou `sorted`, ou le retirer. Ces changements touchent
-les membres de données présents et le nœud contacté. Répéter après une arrivée, un redémarrage ou un échec partiel.
-La liste est locale. Les chemins imbriqués de la console utilisent des index de données distincts des
-index Java qui acceptent aussi les méthodes. Ces derniers sont affichés avec le préfixe
-`java:`. Reprendre ce préfixe pour leur retrait, par exemple `index drop orders java:cost`.
+The operator can add a `hash` (default) or `sorted` index, or remove it. These changes affect
+the data members present and the contacted node. Repeat them after an arrival, a restart or a partial failure.
+The list is local. The nested paths of the console use data indexes that are separate from the
+Java indexes, which also accept methods. The Java indexes are shown with the prefix
+`java:`. Use this prefix again to remove them, for example `index drop orders java:cost`.
 
-## Arborescences et transferts
+## Trees and transfers
 
 ```sh
 legio upload ./rapport.pdf 2026/rapport.pdf --tree docs
@@ -332,83 +336,83 @@ legio download 2026/rapport.pdf ./copie.pdf --tree docs
 legio trees --json
 ```
 
-Les espaces du chemin font partie du nom, même au début ou à la fin. Entourer le chemin de
-guillemets pour les conserver, par exemple `legio download "rapport " ./copie --tree docs`.
+Spaces in the path are part of the name, even at the start or at the end. Put the path in
+quotes to keep them, for example `legio download "rapport " ./copie --tree docs`.
 
-Dans le shell, `use files docs` sélectionne l’arbre indépendamment de la map.
-`--tree` prime pour une commande. Par défaut, `LEGIO_FILE_TREE` vaut `demo`.
-`ls [dir]`, `stat chemin`, `cat chemin` (64 Kio), `mkdir dir`, `mv source cible` et
-`rm chemin` acceptent aussi `--json`. Les fichiers sont transférés en flux. En cas de coupure,
-relancer depuis le début. Un téléchargement passe par un fichier temporaire voisin de sa destination,
-qui ne remplace la destination qu’une fois complet, par un déplacement atomique quand le système le
-permet. En HTTP, la taille reçue est comparée à `Content-Length`. Un serveur plus ancien qui ne
-l’envoie pas fait refuser le téléchargement : mettre à jour le serveur avant le client.
-Le dépôt utilise l’écriture tout ou rien de Legio. En HTTP, utiliser le jeton opérateur.
-Dans la page web, passer par le sélecteur de fichiers pour les échanges locaux.
+In the shell, `use files docs` selects the tree independently of the map.
+`--tree` takes precedence for one command. By default, `LEGIO_FILE_TREE` is `demo`.
+`ls [dir]`, `stat path`, `cat path` (64 KiB), `mkdir dir`, `mv source target` and
+`rm path` also accept `--json`. Files are streamed. If the connection drops,
+start again from the beginning. A download goes through a temporary file next to its destination,
+which replaces the destination only once it is complete, with an atomic move when the system
+allows it. Over HTTP, the size received is compared with `Content-Length`. If an older server does not
+send it, the download is refused: update the server before the client.
+The upload uses Legio's all-or-nothing write. Over HTTP, use the operator token.
+In the web page, use the file picker for local transfers.
 
-## Administration du cluster
+## Cluster administration
 
-Pour [évacuer un serveur](../docs/guides/maintenance.fr.md), ciblez son URL avec
-`--server` et fournissez le jeton opérateur avec `--token-file`. Relevez l’UUID et
-la génération avec `legio maintenance status`. Pour [simuler le retrait](../docs/guides/maintenance-simulation.fr.md)
-sans interrompre les écritures, exécutez `legio maintenance preview <uuid> <génération>`.
-Pour évacuer le serveur, lancez `legio maintenance start <uuid> <génération>`.
-Une fois prêt, il peut redémarrer avec une [autre mémoire Java](../docs/guides/maintenance.fr.md#changer-la-mémoire-java) :
-`legio maintenance restart <uuid> <génération> --heap=8g`.
-Une fois `READY`, choisissez entre `stop`, `restart` avec supervision ou `resume`
-avec les mêmes arguments. Après redémarrage, utilisez la nouvelle génération pour `resume`.
+To [drain a server](../docs/guides/maintenance.md), target its URL with
+`--server` and give the operator token with `--token-file`. Read the UUID and
+the generation with `legio maintenance status`. To [simulate the removal](../docs/guides/maintenance-simulation.md)
+without interrupting the writes, run `legio maintenance preview <uuid> <generation>`.
+To drain the server, run `legio maintenance start <uuid> <generation>`.
+Once ready, it can restart with [another Java memory size](../docs/guides/maintenance.md#change-the-java-heap):
+`legio maintenance restart <uuid> <generation> --heap=8g`.
+Once it is `READY`, choose between `stop`, `restart` with supervision, or `resume`
+with the same arguments. After a restart, use the new generation for `resume`.
 
-`members` montre les rôles et les attributs, `partitions` les primaires et leurs copies,
-`migrations` les transferts, `quorum` les politiques et leur disponibilité. `info` les regroupe.
-`metrics` donne les mesures Prometheus du nœud contacté. Ajouter `--json` pour les scripts.
-Comme dans `info --json`, `offHeap` vaut `null` si le membre ne stocke aucune map hors tas.
-Sinon, cet objet expose `usedBytes`, `reservedBytes` et `maxBytes` en octets. Sans limite configurée,
-`maxBytes` vaut `null`.
+`members` shows the roles and the attributes, `partitions` the primaries and their copies,
+`migrations` the transfers, `quorum` the policies and their availability. `info` brings them together.
+`metrics` gives the Prometheus metrics of the contacted node. Add `--json` for scripts.
+As in `info --json`, `offHeap` is `null` if the member stores no off-heap map.
+Otherwise, this object exposes `usedBytes`, `reservedBytes` and `maxBytes` in bytes. Without a configured limit,
+`maxBytes` is `null`.
 
-`attribute set zone ouest` publie sur le membre contacté, `attribute get zone` lit sa valeur.
-Les attributs sont publics et volatils. Ne jamais y mettre de secret. Les noms `legio.*`
-et `http.url` sont réservés. `state` lit la politique. `state FROZEN` suspend les migrations,
-`state PASSIVE` suspend aussi les écritures, `state ACTIVE` rétablit le fonctionnement normal.
-La diffusion est asynchrone. Contrôler la convergence avant la maintenance.
+`attribute set zone west` publishes on the contacted member, `attribute get zone` reads its value.
+Attributes are public and volatile. Never put a secret in them. The names `legio.*`
+and `http.url` are reserved. `state` reads the policy. `state FROZEN` suspends the migrations,
+`state PASSIVE` also suspends the writes, `state ACTIVE` restores normal operation.
+The broadcast is asynchronous. Check the convergence before maintenance.
 
-### Diagnostic avec doctor
+### Diagnostics with doctor
 
 ```sh
 legio doctor
-legio --server https://noeud.example.org doctor --json
-./gradlew demo -Pdemo=doctor  # une copie manque, puis un second nœud la reçoit
+legio --server https://node.example.org doctor --json
+./gradlew demo -Pdemo=doctor  # one copy is missing, then a second node receives it
 ```
 
-`legio doctor` effectue deux lectures en parallèle avec un délai total de cinq secondes pour
-la collecte. Il faut un jeton opérateur si l’authentification est active. Utilisez `LEGIO_TOKEN_FILE`.
-Le rapport exclut les noms du cluster et des maps, les attributs des membres, les URL,
-les jetons et le contenu des erreurs du serveur.
+`legio doctor` makes two reads in parallel with a total timeout of five seconds for
+the collection. It needs an operator token if authentication is on. Use `LEGIO_TOKEN_FILE`.
+The report leaves out the names of the cluster and of the maps, the member attributes, the URLs,
+the tokens and the content of the server errors.
 
-| Contrôle | Ce que vérifie la commande |
+| Check | What the command verifies |
 |---|---|
-| `network` | Nœud prêt, nombre de membres vivants et suspects dans sa vue locale |
-| `copies` | Redondance demandée, partitions et blocs de fichiers à risque, absence de membre de données |
-| `storage` | Octets des copies locales, phase de récupération et partitions persistantes perdues sur le nœud |
-| `memory` | Mémoire hors tas des maps de chaque membre. Alerte dès que les entrées utilisent 90 % de la limite d’un membre. Sans limite, la consommation contribue au total sans déclencher cette alerte |
-| `configuration` | Quorums manquants, placement dégradé et topologie partiellement déclarée |
+| `network` | Node ready, number of alive and suspect members in its local view |
+| `copies` | Requested redundancy, partitions and file blocks at risk, no data member |
+| `storage` | Bytes of the local copies, recovery phase and lost persistent partitions on the node |
+| `memory` | Off-heap memory of the maps of each member. Alert as soon as the entries use 90% of the limit of a member. Without a limit, the consumption counts in the total without triggering this alert |
+| `configuration` | Missing quorums, degraded placement and partially declared topology |
 
-Les copies et la mémoire proviennent de `GET /info`. Si des membres ne répondent pas,
-ces deux contrôles restent indisponibles. Les trois autres utilisent `GET /cluster/metrics?format=json`.
-Les deux vues peuvent évoluer entre les lectures. Le diagnostic ne mesure ni les liaisons
-entre toutes les paires de membres, ni le tas JVM, ni l’espace disque libre.
+The copies and the memory come from `GET /info`. If some members do not answer,
+these two checks stay unavailable. The three others use `GET /cluster/metrics?format=json`.
+The two views can change between the reads. The diagnostic does not measure the links
+between all the pairs of members, the JVM heap or the free disk space.
 
-Pour un script, lisez le code de sortie et le champ `status` du document produit sur la sortie
-standard avec `--json`. L’objet `checks` contient les cinq contrôles, chacun avec son propre
-`status` (`OK`, `DEGRADED` ou `UNAVAILABLE`) et un `message` destiné à la lecture humaine.
+In a script, read the exit code and the `status` field of the document produced on standard
+output with `--json`. The `checks` object contains the five checks, each with its own
+`status` (`OK`, `DEGRADED` or `UNAVAILABLE`) and a `message` meant for people to read.
 
-- `0` / `OK` indique que tous les contrôles ont réussi.
-- `5` / `DEGRADED` indique une collecte complète avec au moins une anomalie.
-- `3` / `INCOMPLETE` indique une information manquante, invalide ou hors délai. Un refus
-  HTTP 401 ou 403 donne `4` / `INCOMPLETE`. Même dans ces deux cas, consultez par exemple
-  `checks.copies.status` pour retrouver les anomalies détectées par les contrôles disponibles.
-- `2` signale une erreur d’utilisation avant la collecte, sans rapport.
+- `0` / `OK` means that all the checks succeeded.
+- `5` / `DEGRADED` means a complete collection with at least one anomaly.
+- `3` / `INCOMPLETE` means that information is missing, invalid or late. An HTTP 401 or 403
+  refusal gives `4` / `INCOMPLETE`. Even in these two cases, look for example at
+  `checks.copies.status` to find the anomalies detected by the available checks.
+- `2` reports a usage error before the collection, without a report.
 
-## Jobs et applications
+## Jobs and applications
 
 ```sh
 legio apps deploy ./tools.jar tools-v1
@@ -424,20 +428,20 @@ legio job remove noon
 legio apps remove tools-v1
 ```
 
-Chaque tâche est une classe publique du JAR qui implémente `Mandatum` avec constructeur public
-sans argument. Le nom du fichier sans extension sert d’identifiant par défaut. Seules les classes
-sont chargées (16 Mio décompressés, 4 096 entrées maximum). Une application existante reste inchangée.
-Réserver le déploiement aux JAR de confiance, le code s’exécute avec les droits du processus.
-En HTTP, configurer un jeton opérateur explicite pour les soumissions et déploiements.
+Each task is a public class of the JAR that implements `Mandatum` with a public no-argument
+constructor. The file name without its extension is the default identifier. Only the classes
+are loaded (16 MiB uncompressed, 4,096 entries maximum). An existing application does not change.
+Deploy only JARs you trust: the code runs with the rights of the process.
+Over HTTP, configure an explicit operator token for submissions and deployments.
 
-La cible `member <uuid>` désigne un membre de données. Lire l’UUID complet avec `members --json`.
-Les résultats immédiats des tâches sont convertis en texte, y compris dans l’enveloppe JSON.
-Les horaires sont en UTC. `service start <id> <app> <classe>` relance la tâche à son retour,
-`service list` liste les services. `job remove <id>` retire aussi les tâches récurrentes et
-les services. L’interruption est coopérative. Arrêter les inscriptions avant de retirer le JAR.
-Toutes ces commandes acceptent `--json`.
+The `member <uuid>` target names a data member. Read the full UUID with `members --json`.
+The immediate results of tasks are converted to text, including in the JSON envelope.
+Schedules are in UTC. `service start <id> <app> <class>` runs the task again each time it returns,
+`service list` lists the services. `job remove <id>` also removes recurring tasks and
+services. Interruption is cooperative. Stop the registrations before you remove the JAR.
+All these commands accept `--json`.
 
-### Retrouver un calcul depuis un autre membre
+### Find a computation again from another member
 
 ```sh
 legio job detach cloture-42 tools-v1 tools.Report read=matin control=exploitation retain-ms=21600000 --json
@@ -445,19 +449,19 @@ legio --server "$LEGIO_MORNING_URL" job status cloture-42 --json
 legio --server "$LEGIO_MORNING_URL" job result cloture-42 --json
 ```
 
-Le reçu confirme que le client peut quitter. `read` et `control` acceptent les
-identifiants de membres séparés par des virgules. Les trois options sont facultatives.
-Consulter le résultat après `SUCCEEDED`. Il peut expirer entre deux lectures.
-Pour un calcul `FAILED` ou `CANCELLED`, `job result` écrit son erreur et sort avec le code 6.
-En cas de réponse perdue, répéter la commande `detach` à l’identique.
-`job cancel <id>` tente d’arrêter le calcul et réserve son identifiant.
-`job remove <id>` le libère et autorise une nouvelle exécution.
-Voir [le contrat partagé](../legio-api/README.md#calcul-détaché).
+The receipt confirms that the client can leave. `read` and `control` accept
+member identifiers separated by commas. The three options are optional.
+Read the result after `SUCCEEDED`. It can expire between two reads.
+For a `FAILED` or `CANCELLED` computation, `job result` writes its error and exits with code 6.
+If a response is lost, repeat the `detach` command exactly as it was.
+`job cancel <id>` tries to stop the computation and reserves its identifier.
+`job remove <id>` releases the identifier and allows a new run.
+See [the shared contract](../legio-api/README.md#detached-computation).
 
-### Lancer un lot durable
+### Start a durable batch
 
-Un lot durable applique une classe de votre JAR à chaque indice d’une plage. Il survit à l’arrêt de
-tous les serveurs. Aucune application Java à écrire ni à garder ouverte, hormis la classe de calcul.
+A durable batch applies a class of your JAR to each index of a range. It survives the shutdown of
+all the servers. You have no Java application to write or to keep open, apart from the computation class.
 
 ```sh
 legio batch freeze positions as=positions/2026-12-24
@@ -468,38 +472,40 @@ legio batch result cloture-42
 legio batch remove cloture-42
 ```
 
-`batch freeze` copie la map `positions` sous un nom définitif. Arrêter ses écritures le temps de la
-copie. Répéter la commande rend la même copie. Si la map a changé depuis, le nom est refusé.
+`batch freeze` copies the `positions` map under a permanent name. Stop its writes during the
+copy. Repeating the command returns the same copy. If the map has changed since, the name is refused.
 
-`batch submit` envoie les JAR, puis la demande. Les indices vont de 0 inclus à 100 000 exclu et les
-résultats arrivent dans la map persistante `resultats-42`, vide et réservée à ce lot.
+`batch submit` sends the JARs, then the request. The indexes go from 0 inclusive to 100,000 exclusive and the
+results arrive in the persistent map `resultats-42`, empty and reserved for this batch.
 
-| Option | Défaut | Rôle |
+| Option | Default | Role |
 |---|---|---|
-| `jar=fichier` | obligatoire | Le JAR de l’application, puis un `jar=` par dépendance, sans Legio |
-| `param.nom=texte` | aucun | Valeur d’un composant de la classe |
-| `source=copie` | aucune | Une copie faite par `batch freeze`, lue sous le nom de sa map d’origine. Répétable |
-| `read=B,C` et `control=A` | le serveur contacté | Membres autorisés à lire ou à piloter le lot |
-| `retain-ms=durée` | 24 heures | Conservation du résultat après la fin |
-| `packets=n` | 4 | Paquets en cours à la fois |
-| `bytes=n` | 4 000 000 | Octets réservés à ces paquets |
-| `packet-bytes=n` | 500 000 | Taille maximale d’une réponse |
+| `jar=<file>` | required | The JAR of the application, then one `jar=` per dependency, without Legio |
+| `param.<name>=<text>` | none | Value of a component of the class |
+| `source=<copy>` | none | A copy made by `batch freeze`, read under the name of its original map. Repeatable |
+| `read=B,C` and `control=A` | the contacted server | Members allowed to read or control the batch |
+| `retain-ms=<duration>` | 24 hours | Retention of the result after the end |
+| `packets=n` | 4 | Packets in progress at the same time |
+| `bytes=n` | 4,000,000 | Bytes reserved for these packets |
+| `packet-bytes=n` | 500,000 | Maximum size of a response |
 
-La classe est un `record` dont les composants sont les paramètres. Voir
-[son écriture et la configuration des serveurs](../legio-batch/README.md#lancer-sans-application-java).
+The class is a `record` whose components are the parameters. See
+[how to write it and how to configure the servers](../legio-batch/README.md#run-without-a-java-application).
 
-**Si le cluster entier s’arrête**, relancer les serveurs suffit : le calcul continue seul après le dernier
-segment validé. Si la réponse à `batch submit` se perd, relancer la même commande. Le reçu d’origine
-revient avec `already accepted`. Une commande différente sous le même identifiant est refusée.
+**If the whole cluster stops**, you only need to restart the servers: the computation continues on its own after the
+last validated segment. If the response to `batch submit` is lost, run the same command again. The original receipt
+comes back with `already accepted`. A different command under the same identifier is refused.
 
-Après [`legio restore`](#état-sauvegarde-et-restauration) sur des machines vierges, relancer la commande de
-chaque lot inachevé. Il reprend au dernier segment de la sauvegarde. Arrêter d’abord l’ancien cluster.
+After [`legio restore`](#state-backup-and-restore) on blank machines, run the command of
+each unfinished batch again. It resumes at the last segment of the backup. Stop the old cluster first.
 
-`batch status` montre ce qui est enregistré sur disque et [ce qu’un arrêt coûterait](../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
-`batch result` et `batch remove` sont les mêmes commandes que `job result` et `job remove`. Les adresser au serveur qui a accepté le lot, ou à un membre nommé dans
-`read` ou `control`. `batch freeze` et `batch submit` exigent le jeton opérateur. Toutes acceptent `--json`.
+`batch status` shows what is saved on disk and [what a stop would
+cost](../legio-batch/README.md#follow-a-batch-and-measure-the-risk). `batch result` and `batch remove` are the
+same commands as `job result` and `job remove`. Send them to the server that accepted the batch, or to a member
+named in `read` or `control`. `batch freeze` and `batch submit` require the operator token. All of them accept
+`--json`.
 
-### Lancer un workflow décrit dans un fichier
+### Run a workflow described in a file
 
 ```sh
 legio workflow check ventes.yaml day=2026-12-31
@@ -507,20 +513,20 @@ legio workflow submit ventes.yaml day=2026-12-31
 legio workflow status ventes-2026-12-31
 ```
 
-Le fichier est lu sur votre machine, puis contrôlé et lancé par le serveur. Après son nom viennent les valeurs de ses
-paramètres, en `nom=valeur`. S’il y a des fautes, la commande les donne toutes, une par ligne, avec le code 7 :
+The file is read on your machine, then checked and started by the server. After its name come the values of its
+parameters, as `name=value`. If there are mistakes, the command gives them all, one per line, with code 7:
 
 ```
 legio: line 20, step 'grosses': in 'montnat > ${seuil}', unknown column 'montnat': did you mean 'montant'?
 ```
 
-`submit` rend la main dès que le cluster a pris le workflow en charge. Relancer la même commande rend le même reçu, avec
-`already accepted`, sans refaire le calcul. Il faut le jeton opérateur ou le droit `workflow`. Les trois commandes
-acceptent `--json`.
+`submit` returns as soon as the cluster has taken charge of the workflow. Running the same command again returns the
+same receipt, with `already accepted`, without doing the computation again. You need the operator token or the
+`workflow` right. The three commands accept `--json`.
 
-Voir [comment écrire le fichier et préparer les serveurs](../docs/guides/workflow-files.fr.md).
+See [how to write the file and prepare the servers](../docs/guides/workflow-files.md).
 
-## État, sauvegarde et restauration
+## State, backup and restore
 
 ```sh
 legio persistence
@@ -528,15 +534,14 @@ legio backup nightly --json
 legio restore nightly
 ```
 
-`persistence` affiche la phase de récupération, les membres attendus, les pertes et le journal
-du nœud contacté. Les trois commandes acceptent `--json`. Les scripts de sauvegarde et de
-restauration qui lisaient le JSON implicite doivent ajouter cette option.
-Le nom est relatif à `LEGIO_BACKUP_DIR` sur ce nœud. Utiliser un répertoire vide pour
-chaque sauvegarde. Sans nom, `backup` en choisit un en UTC. Seules les maps persistantes
-sont concernées. La restauration fusionne les versions. Une suppression plus récente reste effective tant que
-sa marque est gardée (`tombstoneTtl`, 10 min par défaut). En HTTP, utiliser le jeton opérateur.
+`persistence` shows the recovery phase, the expected members, the losses and the journal of the contacted node. The
+three commands accept `--json`. Backup and restore scripts that read the implicit JSON must add this option. The
+name is relative to `LEGIO_BACKUP_DIR` on that node. Use an empty directory for each backup. Without a name,
+`backup` chooses one in UTC. Only the persistent maps are included. The restore merges the versions. A more recent
+deletion stays effective as long as its tombstone is kept (`tombstoneTtl`, 10 min by default). Over HTTP, use the
+operator token.
 
-## Jobs Dataset et suivi des étapes
+## Dataset jobs and stage tracking
 
 ```sh
 legio dataset run cities count --json
@@ -547,13 +552,11 @@ legio dataset watch <id>
 legio dataset outcome <id> --json
 ```
 
-`run` lance un vrai calcul distribué sur une map partitionnée non chiffrée, attend la fin
-et affiche l’identifiant du job et le nombre de valeurs. `distinct` compte les valeurs
-distinctes avec redistribution. Les écritures concurrentes peuvent être prises en compte.
-Pendant le calcul, utiliser `dataset jobs` dans une autre session pour trouver l’identifiant,
-puis `dataset watch` pour voir les tâches de chaque étape toutes les secondes.
-Ctrl-C interrompt le suivi. `status` lit un seul état. Les jobs terminés restent visibles
-environ dix minutes. Avec `--json`, le suivi écrit un document par ligne.
-Les données et les actions sont celles de Legio, aucun code Java à transmettre.
-`outcome` lit le [résultat publié](../legio-console/README.md#résultat-publié) d’un job, et
-`status --json` donne les champs qui servent à [repérer une étape lente](../legio-console/README.md#repérer-une-étape-lente).
+`run` starts a real distributed computation on an unencrypted partitioned map, waits for the end and prints the job
+identifier and the number of values. `distinct` counts the distinct values with a shuffle. Concurrent writes can be
+taken into account. During the computation, use `dataset jobs` in another session to find the identifier, then
+`dataset watch` to see the tasks of each stage every second. Ctrl-C interrupts the tracking. `status` reads the
+state once. Finished jobs stay visible for about ten minutes. With `--json`, the tracking writes one document per
+line. The data and the actions are those of Legio: there is no Java code to send. `outcome` reads the [published
+result](../legio-console/README.md#published-result) of a job, and `status --json` gives the fields that help you
+[spot a slow stage](../legio-console/README.md#find-a-slow-stage).

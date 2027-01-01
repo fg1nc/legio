@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](configuration.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](configuration.fr.md)
 
 <!-- Keep in sync with configuration.fr.md. -->
 
@@ -19,7 +19,7 @@ legio-server --version     # edition, version, build date, JVM or native; same f
   without a value stops the launch before the member starts.
 - Do not type a secret in the command, where the other users of the machine can see it: give its
   file (`--cluster-secret-file`, `--tls-keystore-password-file`, `--http-token-file`…). An encryption
-  key is written `--key-file <id>=<fichier>`, once per key.
+  key is written `--key-file <id>=<file>`, once per key.
 
 Environment variables read by `LegioNode.start()`; a boolean
 variable is `true` or `false` (case ignored), and any other value (`1`, `yes`, `on`…), like an
@@ -41,7 +41,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_PARTITION_COUNT` | `271` | Identical on all nodes |
 | `LEGIO_LITE_MEMBER` | `true` for `legio-console`, `false` elsewhere | `true`: “lite” member, stores no data |
 | `LEGIO_CP_MEMBERS` | `0` | CP members of the [CP mode](cluster.md#cp-mode-raft): 0 (off) or at least 3, preferably odd; the same on all members |
-| `LEGIO_CP_VOTERS` | none | Fixed CP voters, instead of `LEGIO_CP_MEMBERS`: at least three `LEGIO_NODE_ID` separated by commas (`legio-0,legio-1,legio-2`), the same list on all members. On `legio-server`, also allows [batches to resume](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur) |
+| `LEGIO_CP_VOTERS` | none | Fixed CP voters, instead of `LEGIO_CP_MEMBERS`: at least three `LEGIO_NODE_ID` separated by commas (`legio-0,legio-1,legio-2`), the same list on all members. On `legio-server`, also allows [batches to resume](../../legio-batch/README.md#resume-a-batch-on-another-coordinator) |
 | `LEGIO_CP_SESSION_TTL_MS` | `30000` | Lifetime of a member’s CP session after its last sign of life; when it ends, its CP locks and permits are released |
 | `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Applied entries of a Raft group before it takes a snapshot and truncates its log |
 | `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | none | Where the node runs: zone, rack, machine. The copies of a partition go to different hosts, then racks and zones (see [Topology](cluster.md#topology)); taken into account when all data members declare one |
@@ -104,7 +104,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_HTTP_BIND_ADDRESS` | `127.0.0.1` without HTTP access control, otherwise every interface | `legio-server` only: IP address or host name of this machine where the HTTP API listens, IPv6 included (`::1`), without a port. Access control is a token, `LEGIO_HTTP_CLIENTS` or an [extension that signs users in](../../legio-server/README.md#extensions). `0.0.0.0` opens every interface, IPv4 and IPv6. Without access control, any address outside the loopback interface is accepted with a warning at startup. An address that this machine does not have stops the startup. The Docker image and the Helm chart set `0.0.0.0` |
 | `LEGIO_HTTP_PROBE_PORT` | none | `legio-server` only: another port, at the same address, that serves the `/health` probes alone, in plain HTTP and without a token. It has connections of its own: the probes get an answer even when the API has reached `LEGIO_HTTP_MAX_CONNECTIONS`. The API keeps serving `/health` too. Exactly this port or the server stops. The Helm chart sets `8081` |
 | `LEGIO_JDBC` | `false` | Enable the [JDBC service](../../legio-server/README.md#jdbc) in legio-server |
-| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Remote access requires HTTPS, with named JDBC readers or an [extension](../../legio-server/README.md#jdbc-et-extensions) that signs users in |
+| `LEGIO_JDBC_BIND_ADDRESS` | `127.0.0.1` | Remote access requires HTTPS, with named JDBC readers or an [extension](../../legio-server/README.md#jdbc-and-extensions) that signs users in |
 | `LEGIO_JDBC_PORT` | `8765` | Exact port, 0 for an available port |
 | `LEGIO_JDBC_MAX_ROWS` | `100000` | Maximum rows per result |
 | `LEGIO_JDBC_TABLES` | `none` | Local anonymous SQL maps, comma-separated |
@@ -114,7 +114,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_JDBC_DISCOVER` | `false` | Detect compatible maps within grants. Without a local list, all compatible application maps become readable |
 | `LEGIO_JDBC_PERSISTENT_CATALOG` | `false` | Retain SQL definitions on disk. Set on all members. Row persistence depends on LEGIO_PERSISTENT_MAPS |
 | `LEGIO_JMX` | `false` | `legio-server` only. `true` registers the local MXBean (without a remote JMX port); `/metrics` stays in all cases |
-| `LEGIO_<NOM>_FILE` | none | `legio-server` and `legio-console`: reads `LEGIO_<NOM>` from this file, without its final line break. A secret mounted as a file (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) stays out of the environment of the process. Setting both forms stops the server |
+| `LEGIO_<NAME>_FILE` | none | `legio-server` and `legio-console`: reads `LEGIO_<NAME>` from this file, without its final line break. A secret mounted as a file (`LEGIO_CLUSTER_SECRET_FILE`, `LEGIO_HTTP_TOKEN_FILE`, `LEGIO_HTTP_CLIENTS_FILE`, `LEGIO_TLS_KEYSTORE_PASSWORD_FILE`…) stays out of the environment of the process. Setting both forms stops the server |
 | `LEGIO_HTTP_ADVERTISE` | announced address and bound port; nothing if the API listens on the loopback interface and the member is announced elsewhere | `legio-server` only: URL of the console published to the other members, for the links between consoles, behind a proxy or a NAT. A URL (`https://legio-0.example.com/`) kept as it is, or `hôte[:port]` (scheme of the API, `https` with `LEGIO_HTTP_TLS`; bound port by default) |
 | `LEGIO_UI` | `true` | `legio-server` only: `false` turns off the web console: `/`, `/ui/` and `/api/observatory` answer 404. The other APIs remain available |
 | `LEGIO_UI_THEME` | `neutre` | `legio-server` and `legio-console --ui`: colors, fonts and icon of the web console. An unknown name stops the startup |
@@ -124,14 +124,14 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_HTTP_TOKEN` | none | `legio-server` only, operator token with full access, at least 16 characters |
 | `LEGIO_HTTP_CLIENTS` | absent | `legio-server` only, one line `nom:jeton:read=map,rw=autre` per client, without wildcards (tokens of at least 16 characters). `batch-read=id` and `batch-control=id` open a detached batch, `workflow` opens the [workflow files](../guides/workflow-files.md#7-run-it-on-your-cluster), `metrics` opens `GET /metrics` [and nothing else](security.md#security) |
 | `LEGIO_EXTENSIONS` | absent | `legio-server` only. [Installed extensions](../../legio-server/README.md#extensions) to start, by their name, separated by commas. A JAR that is installed but not named stays inactive |
-| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` only: prefix of the maps that keep the JARs and the copies of the [durable batches](../../legio-batch/README.md#lancer-sans-application-java), and the step results of the workflows submitted to the server, to declare in `LEGIO_PERSISTENT_MAPS`. Same value on all servers |
-| `LEGIO_HTTP_ALLOWED_HOSTS` | none | `legio-server` without a token only: host names accepted in addition to IP addresses, `localhost` and the names of the server; `*` for all ([without a token](../../legio-server/README.md#sans-jeton)) |
+| `LEGIO_BATCH_OBJECTS` | `durable-objects` | `legio-server` only: prefix of the maps that keep the JARs and the copies of the [durable batches](../../legio-batch/README.md#run-without-a-java-application), and the step results of the workflows submitted to the server, to declare in `LEGIO_PERSISTENT_MAPS`. Same value on all servers |
+| `LEGIO_HTTP_ALLOWED_HOSTS` | none | `legio-server` without a token only: host names accepted in addition to IP addresses, `localhost` and the names of the server; `*` for all ([without a token](../../legio-server/README.md#without-a-token)) |
 | `LEGIO_HTTP_MAX_CONNECTIONS` | 512 | `legio-server` and `legio-console --ui`: HTTP connections open at the same time; one more is closed right away |
 | `LEGIO_HTTP_MAX_KEY_BYTES` | 389,120 | `legio-server` accepts at most this number of UTF-8 bytes per map key in the path after decoding. Beyond that, HTTP 414 |
 | `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` and `legio-console --ui`: seconds to receive a whole request (headers and body, upload included); beyond that, the connection is closed. The response is not limited (event stream) |
 | `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` only: initial level of the logs. `--log-level` takes precedence |
 | `LEGIO_LOG_BUFFER` | 5,242,880 | `legio-server` only: bytes of recent logs kept in memory, 20% of them for WARN and ERROR. `0` disables the buffer |
-| `LEGIO_LOG_DIR` | none | `legio-server` only: private directory dedicated to this member. Without this setting, no log file ([files and temporary levels](../../legio-server/README.md#historique-local-des-logs)) |
+| `LEGIO_LOG_DIR` | none | `legio-server` only: private directory dedicated to this member. Without this setting, no log file ([files and temporary levels](../../legio-server/README.md#local-log-history)) |
 | `LEGIO_LOG_FILE_BYTES` | 104,857,600 | `legio-server` only: total budget of the log files in bytes, minimum 100,000. Independent of the memory buffer |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | none | `legio-server` with [`legio-otlp`](../../legio-otlp/README.md) (included in the Docker image): destination of the logs over OTLP |
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | none | With the same module: destination of the metrics over OTLP ([guide](../guides/metrics-grafana.md)) |
@@ -165,7 +165,7 @@ A new version of Legio is available: 0.11.0 (you have 0.10.0). https://github.co
 ## Logs
 
 `legio-server` writes its logs to standard error, one line per message (the console writes them
-to a file, see [Try it](../../REFERENCE.md#try-it)):
+to a file, see [Try it](../REFERENCE.md#try-it)):
 `2026-12-20 19:59:00.123 INFO  [main] io.fginc.legio.server.LegioServer - …`. They go through slf4j and
 Logback, configured by `legio-server/src/main/resources/logback.xml`: dimmed timestamp, colored
 level (`%highlight`: ERROR bold red, WARN red, INFO blue) and logger name in cyan.

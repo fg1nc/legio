@@ -6,12 +6,12 @@
 
 | Vous utilisez… | Ce que vous avez à faire |
 | --- | --- |
-| [`legio-server`](../../legio-server/README.md) ou [`legio-console`](../../legio-console/README.md) | Rien. Les modules courants sont inclus et activés. Voir [ce que contient chaque binaire](#serveur-et-console) |
-| Un client HTTP ([Nuntius](../../legio-nuntius/README.md), [`legio`](../../legio-cli/README.md), Python) | Rien. Les modules se trouvent sur le serveur |
+| [`legio-server`](../../legio-server/README.fr.md) ou [`legio-console`](../../legio-console/README.fr.md) | Rien. Les modules courants sont inclus et activés. Voir [ce que contient chaque binaire](#serveur-et-console) |
+| Un client HTTP ([Nuntius](../../legio-nuntius/README.fr.md), [`legio`](../../legio-cli/README.fr.md), Python) | Rien. Les modules se trouvent sur le serveur |
 | Un membre Legio dans votre application Java | Ajouter le cœur, puis [un module par fonction utilisée](#application-java) |
 
 Vous n’avez jamais à recompiler Legio pour ajouter une fonction.
-Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez une [extension](../../legio-server/README.md#extensions).
+Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez une [extension](../../legio-server/README.fr.md#extensions).
 
 ## Serveur et console
 
@@ -21,7 +21,7 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 | Maps persistantes et blocs sur disque | Oui, selon la configuration | Oui, selon la configuration |
 | Tâches, jobs, Dataset et fichiers `legio:` | Oui, activés | Oui, activés |
 | Chiffrement, cache local, certificats PEM, membres administrés | Oui, selon la configuration | Oui, selon la configuration |
-| Lecture Parquet et JDBC | Oui, [pilote JDBC à fournir](../../legio-console/README.md#tables-dune-base-de-données) | Oui, pilote JDBC à fournir |
+| Lecture Parquet et JDBC | Oui, [pilote JDBC à fournir](../../legio-console/README.fr.md#tables-dune-base-de-données) | Oui, pilote JDBC à fournir |
 | SQL | Exécute les requêtes | Prépare et exécute les requêtes |
 | Streaming | Oui, activé | Non |
 | Stockage hors tas | Oui, selon la configuration | Non |
@@ -30,15 +30,15 @@ Pour brancher votre propre connexion ou votre audit sur `legio-server`, écrivez
 | Envoi OpenTelemetry (OTLP) | Dans l’image Docker, inactif tant qu’aucune destination n’est donnée. Absent de l’archive : copiez ses JAR dans son dossier `drivers` | Non |
 
 **Écrire du SQL.** Lancez vos `legio-server`, puis `legio-console --ui`, et ouvrez
-[**Calculs → SQL Studio**](../../legio-console/README.md#sql-studio). Aucun paramètre n’est nécessaire sur le serveur.
+[**Calculs → SQL Studio**](../../legio-console/README.fr.md#sql-studio). Aucun paramètre n’est nécessaire sur le serveur.
 Pour essayer sur un seul poste, `legio-console --ui --data` suffit.
 
-Le serveur inclut Calcite. Activez [JDBC](../../legio-server/README.md#jdbc) pour préparer et exécuter des requêtes sur le membre.
+Le serveur inclut Calcite. Activez [JDBC](../../legio-server/README.fr.md#jdbc) pour préparer et exécuter des requêtes sur le membre.
 
 ## Application Java
 
 Partez du cœur. Il suffit pour les maps partitionnées, leur réplication et les opérations atomiques sur une clé.
-Configurez le [dépôt Maven et la version de Legio](../../REFERENCE.fr.md#dépendance-gradle-et-publication) dans votre projet Gradle : le dépôt public `https://maven.getlegio.dev`, sans jeton, ou GitHub Packages.
+Configurez le [dépôt Maven et la version de Legio](../REFERENCE.fr.md#dépendance-gradle-et-publication) dans votre projet Gradle : le dépôt public `https://maven.getlegio.dev`, sans jeton, ou GitHub Packages.
 
 ```kotlin
 dependencies {
@@ -59,47 +59,47 @@ Trois règles évitent la plupart des erreurs.
 | Pour utiliser… | Ajoutez | Sur quels membres |
 | --- | --- | --- |
 | Maps partitionnées, `nextId()` | Rien de plus | |
-| Identifiants numériques 64 bits | [`legio-ids`](../../legio-ids/README.md) | Application embarquée ou client Nuntius. Le cluster doit fournir les références CP |
-| Maps persistantes ou blocs de fichiers sur disque | [`legio-persistence`](../../legio-persistence/README.md) | Membres de données concernés |
-| Files, topics, journaux circulaires, compteurs, ensembles, multimaps, listes, maps répliquées | [`legio-collections`](../../legio-collections/README.md) | Tous |
-| Requêtes Java, agrégations et index sur les maps | [`legio-query`](../../legio-query/README.md) | Appelants et membres de données |
-| Verrous, sémaphores, compteurs, références, comptes à rebours et transactions CP | [`legio-cp`](../../legio-cp/README.md) | Appelants et votants, actuels ou futurs |
-| Sauvegarde et restauration des maps persistantes | [`legio-backup`](../../legio-backup/README.md) | Celui qui lance l’opération |
-| Fichiers `legio:` | [`legio-files`](../../legio-files/README.md) et `service(LegioFiles.SERVICE)` | Ceux qui ouvrent des fichiers |
-| Maps hors du tas Java | [`legio-offheap`](../../legio-offheap/README.md) | Membres de données |
-| Caches JSR-107 | [`legio-jcache`](../../legio-jcache/README.md) | Ceux qui utilisent l’API `javax.cache` |
+| Identifiants numériques 64 bits | [`legio-ids`](../../legio-ids/README.fr.md) | Application embarquée ou client Nuntius. Le cluster doit fournir les références CP |
+| Maps persistantes ou blocs de fichiers sur disque | [`legio-persistence`](../../legio-persistence/README.fr.md) | Membres de données concernés |
+| Files, topics, journaux circulaires, compteurs, ensembles, multimaps, listes, maps répliquées | [`legio-collections`](../../legio-collections/README.fr.md) | Tous |
+| Requêtes Java, agrégations et index sur les maps | [`legio-query`](../../legio-query/README.fr.md) | Appelants et membres de données |
+| Verrous, sémaphores, compteurs, références, comptes à rebours et transactions CP | [`legio-cp`](../../legio-cp/README.fr.md) | Appelants et votants, actuels ou futurs |
+| Sauvegarde et restauration des maps persistantes | [`legio-backup`](../../legio-backup/README.fr.md) | Celui qui lance l’opération |
+| Fichiers `legio:` | [`legio-files`](../../legio-files/README.fr.md) et `service(LegioFiles.SERVICE)` | Ceux qui ouvrent des fichiers |
+| Maps hors du tas Java | [`legio-offheap`](../../legio-offheap/README.fr.md) | Membres de données |
+| Caches JSR-107 | [`legio-jcache`](../../legio-jcache/README.fr.md) | Ceux qui utilisent l’API `javax.cache` |
 
 ### Calcul
 
 | Pour utiliser… | Ajoutez | Sur quels membres |
 | --- | --- | --- |
-| Tâches et jobs nommés | [`legio-compute`](../../legio-compute/README.md) et `service(ClusterExecutor.SERVICE)` | Exécuteurs. Pour les jobs nommés, tous les membres de données |
-| Lots indexés, liés à la session ou détachés | [`legio-batch`](../../legio-batch/README.md) et `service(ClusterExecutor.SERVICE)` | Appelant et exécuteurs |
-| Lots repris par un autre membre | [`legio-batch`](../../legio-batch/README.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les coordinateurs possibles |
-| Lots dont le code et les entrées sont figés sur disque | [`legio-batch`](../../legio-batch/README.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les membres de données et tous les votants |
-| Étapes Batch, Dataset et d’export enchaînées dans un workflow durable | [`legio-workflow`](../../legio-workflow/README.md) | Tous ceux qui calculent |
-| Workflows décrits dans un [fichier YAML](workflow-files.fr.md) | [`legio-workflow-yaml`](../../legio-workflow-yaml/README.md) | Celui qui soumet et tous ceux qui calculent |
-| Dataset | [`legio-dataset`](../../legio-dataset/README.md) et `service(Datasets.SERVICE)` | Exécuteurs |
-| Streaming | [`legio-stream`](../../legio-stream/README.md) et `service(Streams.SERVICE)` | Participants aux flux |
-| Dataset ou streaming, sans rien exécuter sur place | [`legio-dataset-client`](../../legio-dataset-client/README.md) ou [`legio-stream-client`](../../legio-stream-client/README.md) | Celui qui soumet |
-| SQL | [`legio-sql`](../../legio-sql/README.md), avec le moteur ou le client Dataset | Celui qui prépare la requête et les exécuteurs |
-| Fichiers CSV, Parquet ou bases JDBC | [`legio-dataset-csv`](../../legio-dataset-csv/README.md), [`-parquet`](../../legio-dataset-parquet/README.md) ou [`-jdbc`](../../legio-dataset-jdbc/README.md) | Celui qui prépare la lecture et les exécuteurs concernés |
-| Kafka | [`legio-stream-kafka`](../../legio-stream-kafka/README.md) | Celui qui soumet et les participants |
+| Tâches et jobs nommés | [`legio-compute`](../../legio-compute/README.fr.md) et `service(ClusterExecutor.SERVICE)` | Exécuteurs. Pour les jobs nommés, tous les membres de données |
+| Lots indexés, liés à la session ou détachés | [`legio-batch`](../../legio-batch/README.fr.md) et `service(ClusterExecutor.SERVICE)` | Appelant et exécuteurs |
+| Lots repris par un autre membre | [`legio-batch`](../../legio-batch/README.fr.md#reprendre-un-lot-sur-un-autre-coordinateur), `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les coordinateurs possibles |
+| Lots dont le code et les entrées sont figés sur disque | [`legio-batch`](../../legio-batch/README.fr.md#figer-le-code-et-les-entrées), `legio-persistence`, `service(Batch.COORDINATION)` et `cpVoters(…)` | Tous les membres de données et tous les votants |
+| Étapes Batch, Dataset et d’export enchaînées dans un workflow durable | [`legio-workflow`](../../legio-workflow/README.fr.md) | Tous ceux qui calculent |
+| Workflows décrits dans un [fichier YAML](workflow-files.fr.md) | [`legio-workflow-yaml`](../../legio-workflow-yaml/README.fr.md) | Celui qui soumet et tous ceux qui calculent |
+| Dataset | [`legio-dataset`](../../legio-dataset/README.fr.md) et `service(Datasets.SERVICE)` | Exécuteurs |
+| Streaming | [`legio-stream`](../../legio-stream/README.fr.md) et `service(Streams.SERVICE)` | Participants aux flux |
+| Dataset ou streaming, sans rien exécuter sur place | [`legio-dataset-client`](../../legio-dataset-client/README.fr.md) ou [`legio-stream-client`](../../legio-stream-client/README.fr.md) | Celui qui soumet |
+| SQL | [`legio-sql`](../../legio-sql/README.fr.md), avec le moteur ou le client Dataset | Celui qui prépare la requête et les exécuteurs |
+| Fichiers CSV, Parquet ou bases JDBC | [`legio-dataset-csv`](../../legio-dataset-csv/README.fr.md), [`-parquet`](../../legio-dataset-parquet/README.fr.md) ou [`-jdbc`](../../legio-dataset-jdbc/README.fr.md) | Celui qui prépare la lecture et les exécuteurs concernés |
+| Kafka | [`legio-stream-kafka`](../../legio-stream-kafka/README.fr.md) | Celui qui soumet et les participants |
 
 ### Sécurité, performances et suivi
 
 | Pour utiliser… | Ajoutez | Sur quels membres |
 | --- | --- | --- |
-| Chiffrement des maps et des fichiers | [`legio-crypto`](../../legio-crypto/README.md) | Ceux qui possèdent les clés |
-| Certificats PEM (le transport TLS lit directement les magasins PKCS12) | [`legio-pem`](../../legio-pem/README.md) | Ceux qui lisent ces fichiers |
-| Membres administrés | [`legio-trust`](../../legio-trust/README.md) | Ceux qui ont un profil administré |
-| Cache local de lecture | [`legio-nearcache`](../../legio-nearcache/README.md) | Ceux qui activent le cache |
-| Vues locales d'un prédicat | [`legio-query-cache`](../../legio-query-cache/README.md) | Aucun : l'application, membre ou client, qui les ouvre |
-| Mesures JVM et Prometheus | [`legio-metrics`](../../legio-metrics/README.md) | Ceux à mesurer |
-| Traces OpenTelemetry | [`legio-otel`](../../legio-otel/README.md) | Ceux à tracer |
-| Bannière et tableau du cluster | [`legio-reports`](../../legio-reports/README.md) | Ceux qui les affichent |
+| Chiffrement des maps et des fichiers | [`legio-crypto`](../../legio-crypto/README.fr.md) | Ceux qui possèdent les clés |
+| Certificats PEM (le transport TLS lit directement les magasins PKCS12) | [`legio-pem`](../../legio-pem/README.fr.md) | Ceux qui lisent ces fichiers |
+| Membres administrés | [`legio-trust`](../../legio-trust/README.fr.md) | Ceux qui ont un profil administré |
+| Cache local de lecture | [`legio-nearcache`](../../legio-nearcache/README.fr.md) | Ceux qui activent le cache |
+| Vues locales d'un prédicat | [`legio-query-cache`](../../legio-query-cache/README.fr.md) | Aucun : l'application, membre ou client, qui les ouvre |
+| Mesures JVM et Prometheus | [`legio-metrics`](../../legio-metrics/README.fr.md) | Ceux à mesurer |
+| Traces OpenTelemetry | [`legio-otel`](../../legio-otel/README.fr.md) | Ceux à tracer |
+| Bannière et tableau du cluster | [`legio-reports`](../../legio-reports/README.fr.md) | Ceux qui les affichent |
 
-Le [starter Spring Boot](../../legio-spring-boot-starter/README.md) apporte le cœur et `legio-nearcache`. Ajoutez-lui les
+Le [starter Spring Boot](../../legio-spring-boot-starter/README.fr.md) apporte le cœur et `legio-nearcache`. Ajoutez-lui les
 autres modules de la même façon.
 
 ### Ce que chaque module apporte déjà
@@ -189,4 +189,4 @@ public class Ventes {
 Les modules de chiffrement, de cache local, de certificats PEM, de membres administrés et de stockage hors tas bloquent
 le démarrage s’ils sont configurés mais absents. Legio ne continue pas silencieusement sans eux.
 
-[Référence des modules](../../REFERENCE.fr.md#modules) · [Rôles des membres](../reference/member-capabilities.fr.md#façades-et-contrats) · [Modules Java (JPMS)](../../REFERENCE.fr.md#modules-java)
+[Référence des modules](../REFERENCE.fr.md#modules) · [Rôles des membres](../reference/member-capabilities.fr.md#façades-et-contrats) · [Modules Java (JPMS)](../REFERENCE.fr.md#modules-java)

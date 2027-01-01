@@ -1,9 +1,13 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-query
 
-Installez ce module sur **chaque membre de données** et sur les membres qui
-lancent des requêtes Java, dès le premier démarrage du cluster. Ce choix couvre
-aussi les futurs primaires après une migration. Les distributions serveur et
-console le chargent déjà via `legio-compute`.
+[Français](README.fr.md)
+
+Install this module on **each data member** and on the members that
+run Java queries, from the first start of the cluster. This choice also
+covers the future primaries after a migration. The server and
+console distributions already load it through `legio-compute`.
 
 ```kotlin
 dependencies {
@@ -12,13 +16,13 @@ dependencies {
 }
 ```
 
-Utilisez la même version sur tous les membres. Dans une application modulaire,
-déclarez `requires io.fginc.legio.query;`. Si vos attributs sont lus par réflexion
-dans un paquet privé, ouvrez ce paquet à `io.fginc.legio.query` en plus des accès
-requis par le sérialiseur. Le fournisseur est découvert par `ServiceLoader`,
-sans activation d’un service de calcul.
+Use the same version on all members. In a modular application,
+declare `requires io.fginc.legio.query;`. If your attributes are read by reflection
+in a private package, open this package to `io.fginc.legio.query` in addition to the access
+that the serializer requires. The provider is discovered by `ServiceLoader`,
+without enabling a compute service.
 
-## Première requête
+## First query
 
 ```java
 import io.fginc.legio.LegioConfig;
@@ -37,30 +41,30 @@ try (var member = LegioNode.start(config)) {
 }
 ```
 
-Sans index, les primaires parcourent les entrées. Le prédicat s’applique aux
-candidats dans les deux cas. Chaque primaire doit connaître les classes des
-données et du code envoyé. Les règles de désérialisation du membre restent
-applicables. Les maps chiffrées refusent les requêtes distribuées et les index.
+Without an index, the primaries scan the entries. The predicate applies to the
+candidates in both cases. Each primary must know the classes of the
+data and of the code sent. The deserialization rules of the member still
+apply. Encrypted maps refuse distributed queries and indexes.
 
-## Choisir les modules
+## Choose the modules
 
-- Avec le seul cœur, les lectures et écritures simples, les opérations atomiques
-  sur clé, `entrySet()` et la lecture par pages restent disponibles. Un index
-  déclaré sans fournisseur empêche le démarrage.
-- Les surcharges de `values`, `keySet` et `entrySet` avec prédicat ainsi que
-  `project` et `aggregate` exigent le fournisseur. Si un primaire en est
-  dépourvu, la requête échoue avec un diagnostic nommant `legio-query`.
-- Les requêtes portables de [legio-compute](../legio-compute/README.md)
-  filtrent et projettent les pages sur l’appelant. Elles peuvent ainsi lire
-  un primaire de stockage seul. Leurs agrégations s’exécutent sur les primaires
-  et exigent aussi ce module sur les membres de données.
+- With the core alone, simple reads and writes, atomic operations
+  on a key, `entrySet()` and reading by pages stay available. An index
+  declared without a provider prevents startup.
+- The overloads of `values`, `keySet` and `entrySet` with a predicate, as well as
+  `project` and `aggregate`, require the provider. If a primary does not
+  have it, the query fails with a diagnostic that names `legio-query`.
+- The portable queries of [legio-compute](../legio-compute/README.md)
+  filter and project the pages on the caller. They can therefore read
+  a storage-only primary. Their aggregations run on the primaries
+  and also require this module on the data members.
 
-## Migration des sources
+## Source migration
 
-Remplacez les imports `io.fginc.legio.Predicates` et `io.fginc.legio.Aggregators` par
-ceux de l’exemple, y compris les imports statiques. Conservez `io.fginc.legio.Projection`,
-`io.fginc.legio.EntryPredicate`, `io.fginc.legio.Aggregator` et les appels sur `LegioMap`.
-Recompilez les consommateurs et démarrez ensemble les membres à la même version.
-Les classes des requêtes sérialisées ont changé de paquet.
+Replace the imports `io.fginc.legio.Predicates` and `io.fginc.legio.Aggregators` with
+those of the example, including the static imports. Keep `io.fginc.legio.Projection`,
+`io.fginc.legio.EntryPredicate`, `io.fginc.legio.Aggregator` and the calls on `LegioMap`.
+Recompile the consumers and start the members together at the same version.
+The classes of the serialized queries have changed package.
 
-[Prédicats, projections et index](../docs/reference/maps.fr.md#requêtes)
+[Predicates, projections and indexes](../docs/reference/maps.md#queries)

@@ -1,21 +1,25 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # Legio Client
 
-Deux clients synchrones pour un serveur Legio accessible en HTTP ou HTTPS.
-Python 3.10 ou plus récent suffit côté client. Aucune dépendance à l’exécution.
+[Français](README.fr.md)
 
-- **Nuntius** reprend les opérations du client Java, avec les noms Python en `snake_case`.
-- **Legio** utilise le protocole versionné HTTP v1 pour les maps de chaînes.
+Two synchronous clients for a Legio server reachable over HTTP or HTTPS.
+Python 3.10 or later is enough on the client side. There are no runtime dependencies.
+
+- **Nuntius** offers the operations of the Java client, with Python names in `snake_case`.
+- **Legio** uses the versioned HTTP v1 protocol for string maps.
 
 ## Installation
 
-Dans un environnement virtuel, lancez `python -m pip install ./clients/python` depuis
-la racine du dépôt. Vous pouvez aussi télécharger la wheel d’une release GitHub et l’installer
-avec `python -m pip install chemin/vers/fichier.whl`. Vérifiez la version installée avec `python -m pip show legio-client`.
+In a virtual environment, run `python -m pip install ./clients/python` from
+the root of the repository. You can also download the wheel of a GitHub release and install it
+with `python -m pip install path/to/file.whl`. Check the installed version with `python -m pip show legio-client`.
 
 ## Nuntius
 
-Sur un serveur de démonstration et avec le droit `rw=cities`, cet exemple crée une entrée
-si elle est absente, lit sa valeur, puis retire uniquement la clé créée par l’exemple.
+On a demo server and with the `rw=cities` right, this example creates an entry
+if it is absent, reads its value, then removes only the key created by the example.
 
 ```python
 import os
@@ -31,10 +35,10 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
         print(cities.get(key))     # None
 ```
 
-Les méthodes suivent le client Java en `snake_case`. Les services rendent des valeurs Python.
-`client.reports()` regroupe les documents détaillés du serveur. Par exemple,
-`client.reports().info("TEXT")` rend le tableau et `client.reports().info("JSON")` rend la chaîne JSON.
-Pour manipuler les données directement, préférez `client.observe().info()`.
+The methods follow the Java client in `snake_case`. The services return Python values.
+`client.reports()` groups the detailed documents of the server. For example,
+`client.reports().info("TEXT")` returns the table and `client.reports().info("JSON")` returns the JSON string.
+To work with the data directly, prefer `client.observe().info()`.
 
 ```python
 import os
@@ -42,7 +46,7 @@ from legio_client import Nuntius
 
 with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
     travaux = client.queue("jobs", 32)
-    if travaux.offer("lot 42"):
+    if travaux.offer("batch 42"):
         print(travaux.poll(wait_millis=500))
     print(client.counter("lots").increment_and_get())
     vue = client.observe().info()
@@ -51,75 +55,75 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
         print(ligne.key, ligne.value)
 ```
 
-| Domaine | Méthodes |
+| Area | Methods |
 | --- | --- |
 | Maps | `map`, `replicated_map` |
-| Sur une map partitionnée | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `follow`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
-| Sur une map répliquée | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
-| Compteurs et ensembles | `counter(name)` avec `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` avec `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, ainsi que `next_id()` |
-| Plusieurs valeurs par clé | `multi_map(name)` avec `name`, `add`, `values`, `count`, `remove`, `remove_all` |
-| Référence atomique | `atomic_reference(name, codec)` avec `get`, `set`, `get_and_set`, `compare_and_set` |
-| Compte à rebours | `count_down_latch(name)` avec `try_set_count`, `count_down`, `get_count`, `wait` |
-| Objets du cluster | `objects()` avec `list`, `statistics`, `destroy` |
-| Files et événements | `queue(name, capacity)` avec `offer`, `peek`, `poll`, `size`, `add_item_listener` et `topic(name, capacity)` avec `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, ainsi que `watch` |
-| Journal circulaire | `ring_buffer(name, capacity)` avec `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
-| Liste ordonnée | `list(name)` avec `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
-| Observation | `observe()` avec `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
-| Administration | `admin()` avec `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
-| Rapports du cluster | `reports()` avec `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `restart`, `datasets`, `outcome` |
-| Workflows en YAML | `workflows()` avec `check`, `submit`, `status` |
-| Fichiers | `file_trees()`, `files(tree)` avec `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
-| Calcul | `compute`, `open_session` |
-| Opérations du serveur | `capabilities` |
-| Fin de session | `close` ou bloc `with` |
+| On a partitioned map | `name`, `get`, `put`, `remove`, `contains_key`, `put_if_absent`, `set_ttl`, `replace`, `size`, `put_all`, `get_all`, `remove_all`, `execute_on_entries`, `page`, `clear`, `add_entry_listener`, `follow`, `evict`, `evict_all`, `put_transient`, `flush`, `load_all` |
+| On a replicated map | `name`, `get`, `put`, `remove`, `contains_key`, `size`, `clear`, `add_entry_listener` |
+| Counters and sets | `counter(name)` with `get`, `add_and_get`, `increment_and_get`, `decrement_and_get`, `subtract_and_get`, `get_and_add`, `get_and_increment`, `get_and_decrement`, `get_and_subtract`, `session`, `crdt_set(name)` with `add`, `remove`, `contains`, `size`, `values`, `add_item_listener`, and `next_id()` |
+| Several values per key | `multi_map(name)` with `name`, `add`, `values`, `count`, `remove`, `remove_all` |
+| Atomic reference | `atomic_reference(name, codec)` with `get`, `set`, `get_and_set`, `compare_and_set` |
+| Countdown latch | `count_down_latch(name)` with `try_set_count`, `count_down`, `get_count`, `wait` |
+| Objects of the cluster | `objects()` with `list`, `statistics`, `destroy` |
+| Queues and events | `queue(name, capacity)` with `offer`, `peek`, `poll`, `size`, `add_item_listener` and `topic(name, capacity)` with `publish`, `publish_all`, `publish_async`, `publish_all_async`, `subscribe`, `add_message_listener`, and `watch` |
+| Ring buffer | `ring_buffer(name, capacity)` with `name`, `capacity`, `add`, `read`, `read_one`, `bounds` |
+| Ordered list | `list(name)` with `name`, `add`, `insert`, `get`, `set`, `remove`, `size`, `page` |
+| Observation | `observe()` with `info`, `cluster_info`, `jvm_info`, `maintenance_status`, `persistence`, `route`, `stats`, `indexes`, `map_names`, `maps`, `page` |
+| Administration | `admin()` with `deploy`, `set_cluster_state`, `set_attribute`, `backup_maps`, `restore_maps`, `accept_data_loss`, `load_all`, `change_index`, `preview_maintenance`, `start_maintenance`, `resume_member`, `shutdown_after_maintenance` |
+| Cluster reports | `reports()` with `info`, `cluster`, `attribute`, `persistence`, `maintenance`, `restart`, `datasets`, `outcome` |
+| YAML workflows | `workflows()` with `check`, `submit`, `status` |
+| Files | `file_trees()`, `files(tree)` with `list`, `directory`, `stat`, `preview`, `create_directories`, `move`, `delete`, `upload`, `download` |
+| Compute | `compute`, `open_session` |
+| Operations of the server | `capabilities` |
+| End of session | `close` or a `with` block |
 
-Sur la vue de map, `put` et `remove(key)` renvoient la valeur précédente ou `None`.
-Une chaîne vide reste une chaîne vide. Avec `put(key, value, ttl_millis=0)`,
-l’entrée ne périme pas. Omettre ce paramètre applique le réglage de la map.
-Les écritures conditionnelles et la durée de vie (`ttl_millis`) concernent les maps partitionnées.
-`put_if_absent(key, value, ttl_millis)` insère avec une durée de vie. Une valeur présente garde la sienne.
-Un serveur antérieur à la 0.10.0 ne connaît pas cette opération : l’appel lève `UnsupportedCapability` et rien
-n’est écrit. Pour le savoir avant, cherchez `MAP_PUT_IF_ABSENT_TTL` dans `client.capabilities()`.
-Avec `max_idle_millis`, `put` et `put_if_absent` fixent aussi l’inactivité admise pour cette entrée. Donnez les deux
-durées : l’entrée périme à la première atteinte et 0 désactive l’une ou l’autre. `set_ttl(key, ttl_millis)` change la
-durée de vie sans envoyer la valeur, renvoie `False` si l’entrée est absente ou périmée, et 0 retire l’échéance.
-Ces opérations demandent au serveur `MAP_MAX_IDLE` et `MAP_SET_TTL`, avec la même exception s’il ne les a pas.
-`remove_all(where="this = 'closed'")` et `execute_on_entries(Processor("SET", "closed"), "this = 'paid'")` agissent sur
-les entrées qui vérifient un prédicat, trouvées par le serveur, et renvoient leur nombre. Elles demandent les droits de
-l’opérateur, ainsi que `MAP_REMOVE_ALL_PREDICATE` et `MAP_EXECUTE_ON_ENTRIES`. Chaque entrée change de façon atomique,
-pas l’ensemble : après une erreur 503 ou une coupure, une partie a pu être faite et rien n’est renvoyé.
+On the map view, `put` and `remove(key)` return the previous value or `None`.
+An empty string stays an empty string. With `put(key, value, ttl_millis=0)`,
+the entry does not expire. If you omit this parameter, the setting of the map applies.
+Conditional writes and the lifetime (`ttl_millis`) concern partitioned maps.
+`put_if_absent(key, value, ttl_millis)` inserts with a lifetime. A value already present keeps its own.
+A server older than 0.10.0 does not know this operation: the call raises `UnsupportedCapability` and nothing
+is written. To know beforehand, look for `MAP_PUT_IF_ABSENT_TTL` in `client.capabilities()`.
+With `max_idle_millis`, `put` and `put_if_absent` also set the idle time allowed for this entry. Give both
+durations: the entry expires at the first one reached, and 0 disables either one. `set_ttl(key, ttl_millis)` changes the
+lifetime without sending the value, returns `False` if the entry is absent or expired, and 0 removes the expiration.
+These operations require `MAP_MAX_IDLE` and `MAP_SET_TTL` from the server, with the same exception if it does not have them.
+`remove_all(where="this = 'closed'")` and `execute_on_entries(Processor("SET", "closed"), "this = 'paid'")` act on
+the entries that match a predicate, found by the server, and return their number. They require the rights of the
+operator, as well as `MAP_REMOVE_ALL_PREDICATE` and `MAP_EXECUTE_ON_ENTRIES`. Each entry changes atomically,
+the whole does not: after a 503 error or a lost connection, a part may have been done and nothing is returned.
 
-Pour une map placée devant une base de données, `evict(key)` et `evict_all()` libèrent la mémoire sans rien supprimer
-dans la base, `put_transient(key, value, ttl_millis)` écrit une valeur que la base ne reçoit pas,
-`load_all(keys, replace_existing)` lit jusqu’à 64 clés dans la base et `flush()` y envoie les écritures en attente.
-Un `flush()` refusé lève `LegioError` : les écritures non stockées restent en attente. `evict_all` et `flush` demandent
-le jeton opérateur. Le serveur doit avoir `MAP_EVICT`, `MAP_PUT_TRANSIENT`, `MAP_LOAD_KEYS` et `MAP_FLUSH`.
+For a map placed in front of a database, `evict(key)` and `evict_all()` free the memory without deleting anything
+from the database, `put_transient(key, value, ttl_millis)` writes a value that the database does not receive,
+`load_all(keys, replace_existing)` reads up to 64 keys from the database and `flush()` sends it the pending writes.
+A refused `flush()` raises `LegioError`: the writes that were not stored stay pending. `evict_all` and `flush` require
+the operator token. The server must have `MAP_EVICT`, `MAP_PUT_TRANSIENT`, `MAP_LOAD_KEYS` and `MAP_FLUSH`.
 
-De même, `offer(value, wait_millis)` sur une file demande `QUEUE_OFFER_WAIT`, `contains` et `size` sur un ensemble
-demandent `SET_CONTAINS` et `SET_SIZE`, `publish_all` sur un topic demande `TOPIC_PUBLISH_ALL`. L’attente d’une file va de 0 à 300 000 ms.
-`counter(name).session()` relit toujours ses propres changements et ne recule pas quand le client change de serveur.
-Elle demande `COUNTER_SESSION`. Si aucun serveur joignable n’en a vu autant, elle lève `StaleReplica` sans rien changer.
-`restart()` repart de la copie trouvée, sans toucher au total. Un compteur rend toujours le
-[total d’une copie](../../docs/reference/services.fr.md#compteurs-et-sessions), jamais celui du cluster.
-`multi_map(name)` associe plusieurs valeurs distinctes à une clé, dans leur ordre d’ajout. `add` renvoie `False`
-si la valeur est déjà là et lève `LegioError` 409 si la clé est pleine : 10 000 valeurs ou 1 Mio de texte.
-`multi_map` demande la capacité `MULTIMAP`, avec la même exception sur un serveur antérieur à la 0.10.0.
-Voir [ses garanties](../../docs/reference/multimap.fr.md).
-`ring_buffer(name, capacity)` garde les derniers éléments et les rend par numéro de séquence. `read(position, limit)`
-renvoie un lot dont `next` est la position suivante, et lève `SequenceGone` si des éléments manquent à cette position.
-Il demande la capacité `RINGBUFFER`. Voir [ses garanties](../../docs/reference/ring-buffer.fr.md).
-`list(name)` garde des éléments dans l’ordre, doublons compris. `insert(index, element)` décale les suivants et `page(cursor, limit)`
-renvoie des éléments et `next`, le curseur de la page suivante, `None` à la fin. `LegioError` 416 signale un indice que la liste n’a pas,
-409 une liste pleine ou, pour `page`, des éléments qui ont changé de place : recommencez à la première page.
-Elle demande la capacité `LIST`. Voir [ses garanties](../../docs/reference/list.fr.md).
-Une file vide renvoie `None` pour `peek()` et `poll()`. Une interruption réseau peut laisser
-le résultat d’une écriture incertain. Le client ne la relance pas automatiquement.
+Likewise, `offer(value, wait_millis)` on a queue requires `QUEUE_OFFER_WAIT`, `contains` and `size` on a set
+require `SET_CONTAINS` and `SET_SIZE`, and `publish_all` on a topic requires `TOPIC_PUBLISH_ALL`. The wait of a queue goes from 0 to 300,000 ms.
+`counter(name).session()` always reads its own changes and does not go back when the client changes server.
+It requires `COUNTER_SESSION`. If no reachable server has seen as much, it raises `StaleReplica` without changing anything.
+`restart()` starts again from the copy it finds, without touching the total. A counter always returns the
+[total of one copy](../../docs/reference/services.md#counters-and-sessions), never that of the cluster.
+`multi_map(name)` associates several distinct values with a key, in the order they were added. `add` returns `False`
+if the value is already there and raises `LegioError` 409 if the key is full: 10,000 values or 1 MiB of text.
+`multi_map` requires the `MULTIMAP` capability, with the same exception on a server older than 0.10.0.
+See [its guarantees](../../docs/reference/multimap.md).
+`ring_buffer(name, capacity)` keeps the latest elements and returns them by sequence number. `read(position, limit)`
+returns a batch whose `next` is the following position, and raises `SequenceGone` if elements are missing at this position.
+It requires the `RINGBUFFER` capability. See [its guarantees](../../docs/reference/ring-buffer.md).
+`list(name)` keeps elements in order, duplicates included. `insert(index, element)` shifts the following ones and `page(cursor, limit)`
+returns elements and `next`, the cursor of the next page, `None` at the end. `LegioError` 416 reports an index that the list does not have,
+409 a full list or, for `page`, elements that have moved: start again from the first page.
+It requires the `LIST` capability. See [its guarantees](../../docs/reference/list.md).
+An empty queue returns `None` for `peek()` and `poll()`. A network interruption can leave
+the outcome of a write uncertain. The client does not send it again automatically.
 
-Une référence atomique garde une seule valeur, `None` tant que rien n’est écrit, sur les membres CP du
-cluster. Elle demande le jeton opérateur. `compare_and_set(expected, update)` compare les octets encodés :
-tous les utilisateurs d’une référence partagent un codec déterministe. La valeur encodée tient en 64 Kio.
-Une écriture en échec a pu s’appliquer, une fois, sauf si `error.code` vaut `nothing_changed`. Relisez la
-valeur avant de recommencer. Un serveur sans `ATOMIC_REFERENCE` lève `UnsupportedCapability`.
+An atomic reference keeps a single value, `None` as long as nothing is written, on the CP members of the
+cluster. It requires the operator token. `compare_and_set(expected, update)` compares the encoded bytes:
+all the users of a reference share a deterministic codec. The encoded value fits in 64 KiB.
+A failed write may have been applied, once, unless `error.code` is `nothing_changed`. Read the
+value again before you retry. A server without `ATOMIC_REFERENCE` raises `UnsupportedCapability`.
 
 ```python
 import os
@@ -127,35 +131,35 @@ from legio_client import Nuntius
 
 with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
     actif = client.atomic_reference("tarif-actif")
-    print(actif.compare_and_set(None, "2026-12"))  # True pour un seul appelant
+    print(actif.compare_and_set(None, "2026-12"))  # True for a single caller
     print(actif.get())
 ```
 
-Un compte à rebours garde un nombre sur les membres CP du cluster et libère tous ceux qui attendent
-quand il arrive à zéro. Il demande le jeton opérateur. Fixez ce nombre avec `try_set_count` avant d’attendre :
-sans cela il vaut zéro et `wait` rend `True` aussitôt. `wait(timeout_millis)`, l’équivalent de `await` en Java,
-va de 0 à 300 000 ms et rend `False` une fois ce délai passé. Un `count_down` en échec a pu compter, une fois,
-sauf si `error.code` vaut `nothing_changed` : ne le rejouez pas, il compterait pour quelqu’un d’autre.
-Un serveur sans `COUNT_DOWN_LATCH` lève `UnsupportedCapability`.
-Voir [ses garanties](../../docs/reference/cluster.fr.md#comptes-à-rebours).
+A countdown latch keeps a number on the CP members of the cluster and releases everyone who waits
+when it reaches zero. It requires the operator token. Set this number with `try_set_count` before you wait:
+otherwise it is zero and `wait` returns `True` at once. `wait(timeout_millis)`, the equivalent of `await` in Java,
+goes from 0 to 300,000 ms and returns `False` once this time has passed. A failed `count_down` may have counted, once,
+unless `error.code` is `nothing_changed`: do not replay it, it would count for someone else.
+A server without `COUNT_DOWN_LATCH` raises `UnsupportedCapability`.
+See [its guarantees](../../docs/reference/cluster.md#count-down-latches).
 
 ```python
 with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
     chargement = client.count_down_latch("chargement-2026-12-31")
-    chargement.try_set_count(3)  # avant le départ des trois tâches
-    # chaque tâche, une fois, à la fin de son travail :
+    chargement.try_set_count(3)  # before the three tasks start
+    # each task, once, at the end of its work:
     chargement.count_down()
-    # qui a besoin des trois résultats :
+    # whoever needs the three results:
     if not chargement.wait(timeout_millis=300_000):
-        print("une tâche est en retard")
+        print("a task is late")
 ```
 
-`objects()` liste, mesure et détruit les objets de tout type, avec le jeton opérateur. `list(type)` donne un
-inventaire dont `complete` vaut `False` si une partie du cluster n’a pas répondu. `statistics(type, name)`
-sépare les mesures du cluster de celles du seul membre qui répond. `destroy(type, name)` porte sur le nom
-exact, est définitif et peut être rappelé. Il lève une erreur 409 si un verrou ou des permis sont détenus,
-ou si un compte à rebours n’est pas à zéro.
-Voir [ce que devient un objet détruit](../../docs/reference/objects.fr.md).
+`objects()` lists, measures and destroys the objects of any type, with the operator token. `list(type)` gives an
+inventory whose `complete` is `False` if a part of the cluster did not answer. `statistics(type, name)`
+separates the measurements of the cluster from those of the only member that answers. `destroy(type, name)` applies to the exact
+name, is final and can be called again. It raises a 409 error if a lock or permits are held,
+or if a countdown latch is not at zero.
+See [what becomes of a destroyed object](../../docs/reference/objects.md).
 
 ```python
 import os
@@ -165,11 +169,11 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
     objets = client.objects()
     for objet in objets.list("queue").objects:
         print(objet.name, objets.statistics("queue", objet.name).cluster["elements"])
-    print(objets.destroy("queue", "essai"))  # True si la file contenait quelque chose
+    print(objets.destroy("queue", "essai"))  # True if the queue contained something
 ```
 
-Pour une opération de maintenance, utilisez la cible retournée par `vue.local()`.
-Elle identifie le membre et la génération du processus. Le serveur vérifie les droits.
+For a maintenance operation, use the target returned by `vue.local()`.
+It identifies the member and the generation of the process. The server checks the rights.
 
 ```python
 with client.topic("actu", 128).subscribe(cursor=-1) as flux:
@@ -178,13 +182,13 @@ with client.topic("actu", 128).subscribe(cursor=-1) as flux:
         print(evenement.kind, evenement.value, evenement.cursor)
 ```
 
-Utilisez ce bloc pendant que le client est ouvert. `watch("cities", "FR")` et `subscribe()`
-retournent un flux à fermer. `poll()` peut renvoyer `None` pendant une période sans message.
-Le curseur d’un topic désigne le prochain message attendu. Le type `LOST` indique une perte.
-Après une coupure, la reprise part de la dernière trame complète. Un refus 401 ou 403 arrête la reprise.
+Use this block while the client is open. `watch("cities", "FR")` and `subscribe()`
+return a stream that you must close. `poll()` can return `None` during a period without messages.
+The cursor of a topic designates the next expected message. The `LOST` type indicates a loss.
+After a lost connection, the stream resumes from the last complete frame. A 401 or 403 refusal stops it from resuming.
 
-`add_entry_listener` appelle une fonction pour chaque changement d’une map, d’une clé ou des entrées d’un
-prédicat `where`, filtré par les membres qui détiennent les entrées :
+`add_entry_listener` calls a function for each change of a map, of a key or of the entries of a
+`where` predicate, filtered by the members that hold the entries:
 
 ```python
 def change(evenement):
@@ -196,24 +200,24 @@ with villes.add_entry_listener(change, "FR", on_lost=lambda partition, nombre: r
 villes.add_entry_listener(change, where="this = 'Paris'", include_value=False).close()
 ```
 
-Les fonctions sont appelées une à la fois, sur un thread de l’inscription. `on_lost` signale une perte certaine
-ou possible, aussi après une reconnexion (`-1` si le nombre est inconnu) : relisez les entrées suivies. `on_end` reçoit
-le refus définitif du serveur, par exemple un jeton retiré. Sans `MAP_ENTRY_LISTENER` dans `client.capabilities()`,
-l’appel lève `UnsupportedCapability`. Voir [les règles du prédicat](../../docs/reference/maps.fr.md#une-clé-ou-un-prédicat).
+The functions are called one at a time, on a thread of the registration. `on_lost` reports a certain or possible
+loss, also after a reconnection (`-1` if the number is unknown): read the followed entries again. `on_end` receives
+the final refusal of the server, for example a withdrawn token. Without `MAP_ENTRY_LISTENER` in `client.capabilities()`,
+the call raises `UnsupportedCapability`. See [the rules of the predicate](../../docs/reference/maps.md#one-key-or-a-predicate).
 
-La même méthode existe sur une map répliquée, avec `REPLICATED_ENTRY_LISTENER` : elle suit la copie du serveur
-contacté. Une file et un ensemble ont `add_item_listener`, avec `QUEUE_ITEM_LISTENER` et `SET_ITEM_LISTENER`.
-La fonction reçoit un `ItemEvent` : `kind` vaut `ADDED` ou `REMOVED`, `value` est l’élément. Ici, `on_lost` reçoit
-seulement le nombre. Écouter une file n’en retire rien :
+The same method exists on a replicated map, with `REPLICATED_ENTRY_LISTENER`: it follows the copy of the server
+it is connected to. A queue and a set have `add_item_listener`, with `QUEUE_ITEM_LISTENER` and `SET_ITEM_LISTENER`.
+The function receives an `ItemEvent`: `kind` is `ADDED` or `REMOVED`, `value` is the element. Here, `on_lost` receives
+only the number. Listening to a queue takes nothing from it:
 
 ```python
 with client.queue("travaux", 1000).add_item_listener(lambda e: print(e.kind, e.value)):
     attendre()
 ```
 
-Voir [ce que ces événements garantissent](../../docs/reference/services.fr.md#écouter-une-file-ou-un-ensemble).
+See [what these events guarantee](../../docs/reference/services.md#listen-to-a-queue-or-a-set).
 
-`follow` donne les entrées qui vérifient un prédicat, puis chacun de leurs changements. Gardez-les par partition :
+`follow` gives the entries that match a predicate, then each of their changes. Keep them by partition:
 
 ```python
 gardees, en_doute = {}, {}
@@ -225,14 +229,14 @@ def sortie(partition, cle):
     for entrees in (gardees, en_doute):
         entrees.get(partition, {}).pop(cle, None)
 
-def perimee(partition):  # -1 : toutes ; relues ensuite
+def perimee(partition):  # -1: all of them; read again afterwards
     for p in list(gardees) if partition < 0 else [partition]:
         en_doute[p] = en_doute.get(p, {}) | gardees.pop(p, {})
 
 def chargee(partition, restantes):
-    en_doute.pop(partition, None)  # ce qui n’a pas été redonné ne vérifie plus le prédicat
+    en_doute.pop(partition, None)  # what was not given again no longer matches the predicate
     if restantes == 0:
-        print("à jour")
+        print("up to date")
 
 with client.map("orders").follow(
     "this = 'late'", on_entry=entree, on_removed=sortie, on_stale=perimee, on_loaded=chargee
@@ -240,36 +244,36 @@ with client.map("orders").follow(
     attendre()
 ```
 
-Après une coupure, `on_stale(-1)` est appelé, puis tout est redonné. Sans `MAP_FOLLOW` dans `client.capabilities()`, l’appel
-lève `UnsupportedCapability`. Voir [les limites](../../docs/reference/maps.fr.md#vue-locale-par-requête).
+After a lost connection, `on_stale(-1)` is called, then everything is given again. Without `MAP_FOLLOW` in `client.capabilities()`, the call
+raises `UnsupportedCapability`. See [the limits](../../docs/reference/maps.md#query-cache).
 
-`add_message_listener` appelle une fonction pour chaque message, dans l’ordre des séquences, sur un thread de
-l’inscription :
+`add_message_listener` calls a function for each message, in the order of the sequences, on a thread of
+the registration:
 
 ```python
 def lire(message):
     print(message.sequence, message.value)
-    client.map("lecture").put("actu", str(message.cursor))  # où reprendre après un arrêt du programme
+    client.map("lecture").put("actu", str(message.cursor))  # where to resume after the program stops
 
 actu = client.topic("actu", 128)
-with actu.add_message_listener(lire, on_lost=lambda curseur, nombre: print("manquants :", nombre)):
-    envoi = actu.publish_async("bonjour")
-    actu.publish_all_async(["un", "deux"])
+with actu.add_message_listener(lire, on_lost=lambda curseur, nombre: print("missing:", nombre)):
+    envoi = actu.publish_async("hello")
+    actu.publish_all_async(["one", "two"])
     print(envoi.result(timeout=5))
     attendre()
 ```
 
-Sans curseur, l’écoute commence au plus ancien message conservé. Une exception de la fonction va dans le journal
-`legio_client` et le message suivant arrive. `on_lost` donne la position après la lacune et le nombre de messages écrasés
-ou illisibles, `-1` si ce nombre est inconnu. Après une coupure, l’écoute reprend sur un serveur prêt, à la suite du dernier
-message. `on_end` reçoit le refus définitif du serveur.
+Without a cursor, listening starts at the oldest retained message. An exception of the function goes to the
+`legio_client` log and the next message arrives. `on_lost` gives the position after the gap and the number of messages overwritten
+or unreadable, `-1` if this number is unknown. After a lost connection, listening resumes on a server that is ready, right after the last
+message. `on_end` receives the final refusal of the server.
 
-`publish_async` et `publish_all_async` rendent un `Future`. Les publications d’un même objet `topic` partent une par une,
-dans l’ordre des appels. Au-delà de 1024 messages en attente, le `Future` lève `queue.Full` et rien n’est envoyé.
-Une fonction posée avec `add_done_callback` tourne sur le thread qui publie : gardez-la courte. Les règles communes
-sont dans [Collections et services](../../docs/reference/services.fr.md#écouter-un-topic).
+`publish_async` and `publish_all_async` return a `Future`. The publications of one `topic` object leave one by one,
+in the order of the calls. Beyond 1024 waiting messages, the `Future` raises `queue.Full` and nothing is sent.
+A function set with `add_done_callback` runs on the thread that publishes: keep it short. The common rules
+are in [Collections and services](../../docs/reference/services.md#listen-to-a-topic).
 
-### Maps typées et lots
+### Typed maps and batches
 
 ```python
 import os
@@ -287,15 +291,15 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
         print(page.items)
 ```
 
-Les codecs `TEXT`, `INTEGER`, `LONG` et `UUID_TEXT` ont le même format qu’en Java.
-`Codec(encode, decode)` permet une conversion personnalisée déterministe vers une chaîne.
-Tous les lecteurs et rédacteurs d’une map doivent employer le même format.
-`replace(key, expected, new_value)` et `remove(key, expected)` renvoient un booléen.
-Les lots et pages acceptent au plus 64 entrées. Le serveur limite les requêtes groupées à 4 Mio.
-Chaque écriture est atomique par clé. Un lot peut être appliqué en partie si une erreur survient.
-Les opérations asynchrones de Java (`getAsync`, `putAsync`…) n’ont pas d’équivalent : ce client est bloquant et
-s’emploie depuis plusieurs threads. Pour lancer plusieurs appels en même temps, utilisez les futurs de la bibliothèque
-standard. Le nombre de threads borne alors les requêtes en cours :
+The codecs `TEXT`, `INTEGER`, `LONG` and `UUID_TEXT` have the same format as in Java.
+`Codec(encode, decode)` allows a custom deterministic conversion to a string.
+All the readers and writers of a map must use the same format.
+`replace(key, expected, new_value)` and `remove(key, expected)` return a boolean.
+Batches and pages accept at most 64 entries. The server limits batch requests to 4 MiB.
+Each write is atomic per key. A batch can be partly applied if an error occurs.
+The asynchronous operations of Java (`getAsync`, `putAsync`…) have no equivalent: this client is blocking and
+can be used from several threads. To run several calls at the same time, use the futures of the standard
+library. The number of threads then bounds the requests in progress:
 
 ```python
 from concurrent.futures import ThreadPoolExecutor
@@ -305,23 +309,23 @@ with ThreadPoolExecutor(8) as pool:
     print([lecture.result() for lecture in lectures])
 ```
 
-Pour parcourir les entrées, lisez la première page avec `stock.page(limit=32)`.
-Tant que `page.next` vaut autre chose que `None`, appelez `stock.page(page.next, 32)`
-pour lire la suite. Pour filtrer avec un décalage, utilisez
-`observe().page(nom, filter="fr", offset=0, limit=50)`.
-Cette vue renvoie des descriptions, avec `columns="KEYS"` pour les clés seules et
-`kind="REPLICATED"` pour une réplique. Le total `matched` vaut `None` si le filtrage
-s’arrête avant la fin. Les droits s’appliquent aussi à `observe().maps()`.
-`replicated_map("tarifs", keys=INTEGER, values=LONG)` lit la copie locale du serveur,
-avec propagation asynchrone. Les opérations conditionnelles, les lots et les pages à curseur
-sont réservés aux maps partitionnées. La vue `ReplicatedMap` propose `name`, `get`, `put`,
-`remove`, `contains_key`, `size` et `clear`. Son interface exclut les méthodes de lot et le TTL.
+To go through the entries, read the first page with `stock.page(limit=32)`.
+As long as `page.next` is something other than `None`, call `stock.page(page.next, 32)`
+to read on. To filter with an offset, use
+`observe().page(name, filter="fr", offset=0, limit=50)`.
+This view returns descriptions, with `columns="KEYS"` for the keys alone and
+`kind="REPLICATED"` for a replica. The `matched` total is `None` if the filtering
+stops before the end. The rights also apply to `observe().maps()`.
+`replicated_map("rates", keys=INTEGER, values=LONG)` reads the local copy of the server,
+with asynchronous propagation. Conditional operations, batches and cursor pages
+are reserved for partitioned maps. The `ReplicatedMap` view offers `name`, `get`, `put`,
+`remove`, `contains_key`, `size` and `clear`. Its interface excludes the batch methods and the TTL.
 
-`crdt_set(nom, INTEGER)`, `queue(nom, 32, codec=INTEGER)`, `topic(nom, 128, codec=INTEGER)`,
-`ring_buffer(nom, 1000, codec=INTEGER)` et `list(nom, INTEGER)` utilisent les mêmes codecs.
-`poll()` retire l’élément même si le codec ne sait pas le lire.
+`crdt_set(name, INTEGER)`, `queue(name, 32, codec=INTEGER)`, `topic(name, 128, codec=INTEGER)`,
+`ring_buffer(name, 1000, codec=INTEGER)` and `list(name, INTEGER)` use the same codecs.
+`poll()` removes the element even if the codec cannot read it.
 
-### Calcul distant et coordination
+### Remote compute and coordination
 
 ```python
 import os
@@ -338,30 +342,30 @@ with Nuntius(token=os.environ["LEGIO_HTTP_TOKEN"]) as client:
             break
         page = calcul.query(plan, cursor=page.next)
     print(calcul.count("cities", "DISTINCT").count)
-    # Serveur avec trois membres CP ou plus
+    # Server with three CP members or more
     with client.open_session(lease_millis=30_000) as session:
         print(session.add_and_get("visites", 1))
 ```
 
-`compute()` regroupe `applications()`, `undeploy(id)`, `query(plan)`,
-`jobs()`, les opérations par identifiant et les comptages de datasets. Les retours sont
-typés. Le déploiement du JAR reste une opération privilégiée distincte. Les plans et
-leurs limites sont [communs avec Java](../../legio-api/README.md#calcul-et-coordination).
+`compute()` groups `applications()`, `undeploy(id)`, `query(plan)`,
+`jobs()`, the operations by identifier and the dataset counts. The return values are
+typed. Deploying the JAR remains a separate privileged operation. The plans and
+their limits are [shared with Java](../../legio-api/README.md#compute-and-coordination).
 
-Chaque session possède ses propres verrous et permis. Les durées sont en millisecondes.
-`increase_permits(nom, n)` et `reduce_permits(nom, n)` changent les permis d’un sémaphore, `drain_permits(nom)` prend ceux qui
-sont libres. Un changement hors bornes lève `LegioError` avec le statut 409. Un serveur sans `CP_SEMAPHORE_PERMITS` lève
-`UnsupportedCapability`. Voir [les bornes et les échecs](../../docs/reference/cluster.fr.md#permis-des-sémaphores).
-`session.map(nom, INTEGER, LONG)` donne une vue typée d’une map CP, dont `update` prépare une étape de `transact`.
-`put_if_absent(clé, valeur)` renvoie `None` si l’appel a créé l’entrée, ou la valeur déjà présente. `set` et `delete`
-écrivent sans lire ni renvoyer l’ancienne valeur. Les trois existent aussi sur la session (`map_put_if_absent`, `map_set`,
-`map_delete`), et un serveur sans `CP_MAP_WRITES` lève `UnsupportedCapability`.
-Voir [les écritures d’une map CP](../../docs/reference/cluster.fr.md#maps-cp-et-transactions).
-`try_lock` renvoie zéro en cas de délai dépassé. Fournir tout jeton positif à la
-ressource protégée, qui doit rejeter les jetons périmés. Appeler `renew()` avant la fin
-du bail pendant les pauses. Après `SessionLost`, abandonner les jetons et la session.
+Each session has its own locks and permits. Durations are in milliseconds.
+`increase_permits(name, n)` and `reduce_permits(name, n)` change the permits of a semaphore, `drain_permits(name)` takes those that
+are free. A change out of bounds raises `LegioError` with status 409. A server without `CP_SEMAPHORE_PERMITS` raises
+`UnsupportedCapability`. See [the bounds and the failures](../../docs/reference/cluster.md#semaphore-permits).
+`session.map(name, INTEGER, LONG)` gives a typed view of a CP map, whose `update` prepares a step of `transact`.
+`put_if_absent(key, value)` returns `None` if the call created the entry, or the value already present. `set` and `delete`
+write without reading or returning the old value. All three also exist on the session (`map_put_if_absent`, `map_set`,
+`map_delete`), and a server without `CP_MAP_WRITES` raises `UnsupportedCapability`.
+See [the writes of a CP map](../../docs/reference/cluster.md#cp-maps-and-transactions).
+`try_lock` returns zero on a timeout. Pass any positive token to the
+protected resource, which must reject stale tokens. Call `renew()` before the lease
+ends during pauses. After `SessionLost`, abandon the tokens and the session.
 
-### Retrouver un calcul après déconnexion
+### Find a computation again after a disconnection
 
 ```python
 import os
@@ -375,7 +379,7 @@ with Nuntius(os.environ["LEGIO_SERVER"], token=jeton) as client:
     )
     print(recu.id, recu.accepted_at, recu.created)
 
-# Dans un autre processus, sur le membre nommé matin
+# In another process, on the member named matin
 with Nuntius(os.environ["LEGIO_MORNING_URL"], token=jeton) as client:
     calcul = client.compute()
     suivi = calcul.job("cloture-42")
@@ -387,22 +391,22 @@ with Nuntius(os.environ["LEGIO_MORNING_URL"], token=jeton) as client:
             print(resultat.value)
 ```
 
-Les droits désignent des membres du cluster. Si `SubmissionUnknown` est levée,
-répéter exactement la même demande pour retrouver le reçu d’origine.
-Un identifiant déjà pris par une autre définition donne `LegioError` 409.
-Une lecture après expiration donne `LegioError` 410. Le résultat d’un calcul en échec donne
-`LegioError` 409 avec l’erreur du calcul. La conservation par défaut est
-de 24 h à compter du succès. `cancel` conserve l’identifiant. `remove_job` le libère
-et retire également les services ou tâches périodiques. Voir les
-[garanties et limites communes](../../legio-api/README.md#calcul-détaché).
+The rights designate members of the cluster. If `SubmissionUnknown` is raised,
+repeat exactly the same request to get the original receipt.
+An identifier already taken by another definition gives `LegioError` 409.
+A read after expiration gives `LegioError` 410. The result of a failed computation gives
+`LegioError` 409 with the error of the computation. The default retention is
+24 h from the success. `cancel` keeps the identifier. `remove_job` frees it
+and also removes services or periodic tasks. See the
+[common guarantees and limits](../../legio-api/README.md#detached-computation).
 
-Les [tâches durables](../../docs/reference/compute.fr.md#tâches-durables) utilisent leurs propres
-méthodes : `submit_task`, `task_status`, `read_result`, `cancel_task`, `release_result` et
-`take_result`. Si `TaskUnknown` est levée, une annulation, une libération ou un retrait a pu
-aboutir : lire `task_status` avant de recommencer. Un serveur sans `DURABLE_TASKS` lève
+[Durable tasks](../../docs/reference/compute.md#durable-tasks) use their own
+methods: `submit_task`, `task_status`, `read_result`, `cancel_task`, `release_result` and
+`take_result`. If `TaskUnknown` is raised, a cancellation, a release or a removal may have
+succeeded: read `task_status` before you start again. A server without `DURABLE_TASKS` raises
 `UnsupportedCapability`.
 
-### Planifier une tâche
+### Schedule a task
 
 ```python
 import os
@@ -412,20 +416,20 @@ with Nuntius(os.environ["LEGIO_URL"], token=os.environ["LEGIO_HTTP_TOKEN"]) as c
     calcul = client.compute()
     total = Task("finance-v1", "finance.Total")
     calcul.schedule("nuit", "0 1 * * *", total)                        # 01:00 UTC
-    calcul.schedule("cours", Schedule.fixed_rate(30_000), total)       # toutes les 30 s
-    calcul.schedule("tri", Schedule.fixed_delay(300_000), total)       # 5 min après chaque fin
-    calcul.schedule("rappel", Schedule.after(600_000), total)          # une fois, dans 10 min
+    calcul.schedule("cours", Schedule.fixed_rate(30_000), total)       # every 30 s
+    calcul.schedule("tri", Schedule.fixed_delay(300_000), total)       # 5 min after each end
+    calcul.schedule("rappel", Schedule.after(600_000), total)          # once, in 10 min
     for passage in calcul.runs("cours"):
         print(passage.due_millis, passage.result, passage.error)
     calcul.cancel("cours")
 ```
 
-Les durées sont en millisecondes. `runs(id)` renvoie les dix dernières exécutions d’une tâche périodique.
-Un `Schedule` demande `SCHEDULE` et `runs` demande `SCHEDULE_RUNS` dans `client.capabilities()`, sinon l’appel lève
-`UnsupportedCapability`. L’expression cron en texte fonctionne avec tous les serveurs. Les
-[garanties sont celles de Java](../../docs/reference/compute.fr.md#tâches-différées-et-périodiques).
+Durations are in milliseconds. `runs(id)` returns the last ten runs of a periodic task.
+A `Schedule` requires `SCHEDULE` and `runs` requires `SCHEDULE_RUNS` in `client.capabilities()`, otherwise the call raises
+`UnsupportedCapability`. The cron expression as text works with all servers. The
+[guarantees are those of Java](../../docs/reference/compute.md#delayed-and-periodic-tasks).
 
-### Lancer un lot durable
+### Run a durable batch
 
 ```python
 import os
@@ -443,18 +447,18 @@ with Nuntius(os.environ["LEGIO_SERVER"], token=os.environ["LEGIO_HTTP_TOKEN"]) a
     print(recu.id, recu.accepted_at, recu.created)
 ```
 
-La classe de calcul reste en Java. Voir [son écriture et la configuration des
-serveurs](../../legio-batch/README.md#lancer-sans-application-java). Si `SubmissionUnknown` est levée ou
-si tous les serveurs s’arrêtent, renvoyer la même demande.
+The computation class stays in Java. See [how to write it and how to configure the
+servers](../../legio-batch/README.md#run-without-a-java-application). If `SubmissionUnknown` is raised or
+if all the servers stop, send the same request again.
 
-`durable_progress` dit [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque) :
+`durable_progress` says [what is saved and what a stop would cost](../../legio-batch/README.md#follow-a-batch-and-measure-the-risk):
 
 ```python
     suivi = calcul.durable_progress("cloture-42")
     print(suivi.saved, suivi.unsaved, suivi.failed, suivi.protection.margin)
 ```
 
-### Lancer un workflow décrit dans un fichier
+### Run a workflow described in a file
 
 ```python
 import os
@@ -467,13 +471,13 @@ with Nuntius(os.environ["LEGIO_SERVER"], token=os.environ["LEGIO_HTTP_TOKEN"]) a
     print(client.workflows().status("ventes-2026-12-31", "TEXT"))
 ```
 
-Un fichier à corriger lève `LegioError` avec le statut 400 : son corps JSON donne la ligne et la cause de chaque faute.
-Si `SubmissionUnknown` est levée, renvoyer le même fichier. Voir [comment écrire le
-fichier](../../docs/guides/workflow-files.fr.md).
+A file that needs fixing raises `LegioError` with status 400: its JSON body gives the line and the cause of each mistake.
+If `SubmissionUnknown` is raised, send the same file again. See [how to write the
+file](../../docs/guides/workflow-files.md).
 
 ## Legio HTTP v1
 
-Sur une map de démonstration `cities`, avec un compte qui possède le droit `rw=cities` :
+On a demo map `cities`, with an account that has the `rw=cities` right:
 
 ```python
 import os
@@ -486,43 +490,43 @@ with Legio("http://127.0.0.1:8080", token=os.environ["LEGIO_HTTP_TOKEN"]) as cli
     print(client.get("cities", "FR"))  # None
 ```
 
-Utilisez HTTPS hors de la machine locale. Le client vérifie le certificat avec les autorités
-de confiance du système. Pour un serveur local sans authentification, `Legio()` utilise
-`http://127.0.0.1:8080`. La bibliothèque ne lit aucune variable d’environnement elle-même.
+Use HTTPS outside the local machine. The client checks the certificate with the trusted
+authorities of the system. For a local server without authentication, `Legio()` uses
+`http://127.0.0.1:8080`. The library itself reads no environment variable.
 
-### Comportement du protocole v1
+### Behavior of the v1 protocol
 
-- Passez les noms, clés et valeurs directement sous forme de chaînes. Le client encode chaque
-  segment du chemin séparément. La clé `"été + /?"` désigne une seule entrée.
-- `put` crée ou remplace la valeur et renvoie sa valeur précédente ou `None`. Le serveur accepte au plus
-  1 048 576 octets en UTF-8. Une valeur d’un autre type reste intacte et donne HTTP 409.
-- `get` préserve les sauts de ligne et les chaînes vides. Seule une clé absente donne `None`.
-- `remove` renvoie la valeur supprimée ou `None`.
-- `delete` renvoie `True` si la clé a été supprimée, `False` si elle était absente.
-- Ces méthodes acceptent le paramètre facultatif `consistency`, par exemple
-  `client.get("cities", "FR", consistency="QUORUM")`. Les niveaux sont `ONE`, `QUORUM`, `ALL`
-  et `AVAILABLE`. Sans ce paramètre, le serveur applique son réglage par défaut.
+- Pass the names, keys and values directly as strings. The client encodes each
+  segment of the path separately. The key `"été + /?"` designates a single entry.
+- `put` creates or replaces the value and returns its previous value or `None`. The server accepts at most
+  1,048,576 bytes in UTF-8. A value of another type stays intact and gives HTTP 409.
+- `get` preserves line breaks and empty strings. Only an absent key gives `None`.
+- `remove` returns the deleted value or `None`.
+- `delete` returns `True` if the key was deleted, `False` if it was absent.
+- These methods accept the optional `consistency` parameter, for example
+  `client.get("cities", "FR", consistency="QUORUM")`. The levels are `ONE`, `QUORUM`, `ALL`
+  and `AVAILABLE`. Without this parameter, the server applies its default setting.
 
-## Erreurs
+## Errors
 
-`LegioError.status` contient le statut HTTP et `LegioError.code` le code d’erreur éventuel.
-Le texte de la réponse est accessible dans `LegioError.body`. Un jeton invalide donne 401,
-un droit insuffisant 403. En v1, si le serveur ne confirme pas le niveau demandé, le client lève `LegioError` avec le code `consistency_not_confirmed`, même après un succès HTTP.
+`LegioError.status` contains the HTTP status and `LegioError.code` the error code, if any.
+The text of the response is available in `LegioError.body`. An invalid token gives 401,
+an insufficient right 403. In v1, if the server does not confirm the requested level, the client raises `LegioError` with the code `consistency_not_confirmed`, even after an HTTP success.
 
-Le client garde ses connexions ouvertes d’un appel à l’autre, au plus huit par serveur, et remplace
-celles qui sont restées inactives dix secondes. Gardez donc un même client pour toute la durée du programme,
-y compris entre plusieurs threads, puis fermez-le avec `close()` ou un bloc `with`.
+The client keeps its connections open from one call to the next, at most eight per server, and replaces
+those that have stayed idle for ten seconds. So keep the same client for the whole life of the program,
+including across several threads, then close it with `close()` or a `with` block.
 
-Le délai des opérations réseau se règle en secondes
-avec `Legio(timeout=15)` ou `Nuntius(timeout=30)`. Nuntius adapte ce délai pour les transferts,
-les traitements longs, les flux et les files. Les erreurs réseau de Python, dont `TimeoutError`,
-remontent directement hors reprise des flux. Les clients ne suivent aucune redirection
-et ne relancent aucune écriture. Seule une lecture (`GET`) est renvoyée, une fois, si le serveur a
-fermé la connexion gardée ouverte. Après une coupure, un délai
-dépassé ou une erreur 5xx, relisez la clé avant de décider de réécrire. La modification peut déjà
-avoir pris effet. Une seule erreur 503 d’une map fait exception : avec le code `unavailable`, rien n’a été écrit.
+Set the timeout of the network operations in seconds
+with `Legio(timeout=15)` or `Nuntius(timeout=30)`. Nuntius adapts this timeout for transfers,
+long processing, streams and queues. The network errors of Python, including `TimeoutError`,
+are raised directly, except when a stream resumes. The clients follow no redirect
+and send no write again. Only a read (`GET`) is sent again, once, if the server has
+closed the connection that was kept open. After a lost connection, a
+timeout or a 5xx error, read the key again before you decide to rewrite it. The change may already
+have taken effect. Only one 503 error of a map is an exception: with the code `unavailable`, nothing was written.
 
-## Bascule entre serveurs
+## Failover between servers
 
 ```python
 import os
@@ -532,13 +536,13 @@ with Nuntius(["https://a.example", "https://b.example"], token=os.environ["LEGIO
     print(client.map("cities").get("FR"))
 ```
 
-Utilisez des origines de confiance d’un même cluster et du même schéma. Avec une liste,
-même à une seule adresse, Nuntius sonde `/health/ready` sans jeton avant chaque nouvel appel.
-Le dernier serveur retenu est prioritaire. Seuls les serveurs prêts annonçant
-`X-Legio-Protocol: nuntius/1` conviennent. Un refus 401 ou 403 arrête la sélection.
-Si tous sont indisponibles ou incompatibles, l’appel lève `ConnectionError`. Le suivant
-retente la sélection. Une URL passée comme chaîne conserve la connexion directe sans sonde.
+Use trusted origins of one cluster and with the same scheme. With a list,
+even of a single address, Nuntius probes `/health/ready` without a token before each new call.
+The last server selected has priority. Only the servers that are ready and announce
+`X-Legio-Protocol: nuntius/1` are suitable. A 401 or 403 refusal stops the selection.
+If all are unavailable or incompatible, the call raises `ConnectionError`. The next one
+tries the selection again. A URL passed as a string keeps the direct connection without a probe.
 
-La bascule précède l’envoi. Une écriture interrompue peut avoir abouti et ne sera pas rejouée
-sur un autre serveur. Les sessions CP et les flux de `subscribe` et `watch` restent sur le serveur initial.
-Ciblez une adresse unique pour les opérations locales et la maintenance d’un nœud précis.
+The failover takes place before the request is sent. An interrupted write may have succeeded and will not be replayed
+on another server. CP sessions and the streams of `subscribe` and `watch` stay on the initial server.
+Target a single address for local operations and for the maintenance of a specific node.

@@ -198,7 +198,7 @@ Detaching protects the computation against the disconnection of the client. If a
 2. After the restart, wait until all the partitions are available. A running batch starts again after the last committed segment, under the same execution UUID. A paused batch stays paused.
 3. If the log reports a missing object, restore this object, then call `DurableBatches.resume(node)`.
 
-See the [configuration of a durable batch](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#figer-le-code-et-les-entrées) for the Java parameters and the conditions of a resume.
+See the [configuration of a durable batch](https://github.com/fg1nc/legio/blob/main/legio-batch/README.md#freeze-the-code-and-the-inputs) for the Java parameters and the conditions of a resume.
 
 ### Follow your computations in the console
 
@@ -226,7 +226,7 @@ Plan **three data members** so that one crash suspends nothing. The *lite* membe
 - **Same identifier on both sides.** If all the copies of a job are on the suspended side, the other side does not know it and accepts a new submission under the same identifier. When the network comes back, **the most recently accepted submission is kept, the other job and its result are lost**. To avoid this, give each submission its own identifier, for example with the date or a UUID: two different computations then never replace each other. Replaying the same request on the other side can only redo the same computation.
 - **What is not guaranteed.** In the first seconds of a network partition, before it is detected, both sides can run the same step. A single result is kept when the network comes back: a success wins over a failure, then the most recent attempt wins. The external effects, however, may have happened twice. A member restarted while it is isolated forms a new cluster and accepts jobs.
 
-The precise rule is in [ARCHITECTURE.md](../../ARCHITECTURE.md#9-calcul-distribué-jalon-4).
+The precise rule is in [ARCHITECTURE.md](../ARCHITECTURE.md#9-distributed-compute-milestone-4).
 
 ### Starting a Dataset from a step
 
@@ -440,7 +440,7 @@ takes one again in the same quota. The wait can therefore exceed the timeout giv
 `get`. Wait for each future separately: `CompletableFuture.allOf(...).join()` keeps
 the slot, and the task waits forever if its subtasks need it.
 
-Before it sends a packet, an [adaptive batch](../../legio-batch/README.md#distribution-adaptative)
+Before it sends a packet, an [adaptive batch](../../legio-batch/README.md#adaptive-distribution)
 checks that a slot is free and that the quota of its application is not reached.
 Otherwise, it turns to another member.
 

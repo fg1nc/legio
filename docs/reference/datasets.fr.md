@@ -1,24 +1,24 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](datasets.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](datasets.md)
 
 <!-- À garder synchronisé avec datasets.md. -->
 
 # Datasets
 
 Pour soumettre un plan depuis un membre du cluster, ajoutez
-[`legio-dataset-client`](../../legio-dataset-client/README.md) et utilisez
+[`legio-dataset-client`](../../legio-dataset-client/README.fr.md) et utilisez
 `DatasetClient.connect(node)`. Le client prépare le plan et contacte
 un coordinateur Dataset. Il peut aussi servir de point d’entrée pour SQL.
 
-Sur chaque exécuteur, ajoutez [`legio-dataset`](../../legio-dataset/README.md) et activez-le avec
+Sur chaque exécuteur, ajoutez [`legio-dataset`](../../legio-dataset/README.fr.md) et activez-le avec
 `LegioConfig.builder().service(Datasets.SERVICE).build()`. Les membres de stockage
-peuvent conserver les maps sans moteur. Le [premier comptage à trois JVM](../../legio-dataset/README.md#compter-une-map-sans-stocker-de-partition)
+peuvent conserver les maps sans moteur. Le [premier comptage à trois JVM](../../legio-dataset/README.fr.md#compter-une-map-sans-stocker-de-partition)
 fonctionne avec un seul exécuteur sans partition. Pour la reprise des jobs suivis,
 activez encore Dataset sur tous les membres de données.
 
 Chaque étape utilise les exécuteurs qui réunissent ses [capacités requises](member-capabilities.fr.md#capacités-fournies-par-les-connecteurs).
 Par exemple, une lecture Parquet sur `legio:` nécessite Parquet et Fichiers sur
 le même exécuteur. Les autres membres Dataset restent disponibles pour le calcul
-sur les maps. Voir [l’essai à cinq JVM](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm).
+sur les maps. Voir [l’essai à cinq JVM](../../scripts/qualification/first-cluster/README.fr.md#placement-à-cinq-jvm).
 
 `Datasets.on(legio)` décrit un traitement de données à la manière de Spark, sans driver : des
 transformations **paresseuses** sur une map ou une collection, calculées par les membres quand une
@@ -228,9 +228,9 @@ Variables : `LEGIO_DATASET_SPECULATION`, `LEGIO_DATASET_SPECULATION_MULTIPLIER`,
   sait faire, le reste devient un filtre ordinaire, et `explain()` montre ce qui est poussé.
   Les fichiers doivent être visibles de tous les membres : disque partagé ou URI `legio:`.
   Trois modules optionnels fournissent les connecteurs, chacun décrit dans son README :
-  [`legio-dataset-csv`](../../legio-dataset-csv/README.md) (`CsvSource`, `CsvSink`),
-  [`legio-dataset-jdbc`](../../legio-dataset-jdbc/README.md) (`JdbcSource` découpé par plages, `JdbcSink`
-  transactionnel par partition) et [`legio-dataset-parquet`](../../legio-dataset-parquet/README.md)
+  [`legio-dataset-csv`](../../legio-dataset-csv/README.fr.md) (`CsvSource`, `CsvSink`),
+  [`legio-dataset-jdbc`](../../legio-dataset-jdbc/README.fr.md) (`JdbcSource` découpé par plages, `JdbcSink`
+  transactionnel par partition) et [`legio-dataset-parquet`](../../legio-dataset-parquet/README.fr.md)
   (`ParquetSource`, `ParquetSink`, types acceptés, row groups écartés par leurs statistiques, plafonds de lecture).
 
 ```java

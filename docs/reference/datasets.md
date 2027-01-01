@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](datasets.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](datasets.fr.md)
 
 <!-- Keep in sync with datasets.fr.md. -->
 
@@ -11,14 +11,14 @@ a Dataset coordinator. It can also serve as the entry point for SQL.
 
 On each executor, add [`legio-dataset`](../../legio-dataset/README.md) and enable it with
 `LegioConfig.builder().service(Datasets.SERVICE).build()`. Storage members
-can keep the maps without an engine. The [first count with three JVMs](../../legio-dataset/README.md#compter-une-map-sans-stocker-de-partition)
+can keep the maps without an engine. The [first count with three JVMs](../../legio-dataset/README.md#count-a-map-without-storing-a-partition)
 works with a single executor that holds no partition. For the recovery of tracked jobs,
 still enable Dataset on all data members.
 
 Each stage uses the executors that have all its [required capabilities](member-capabilities.md#capabilities-provided-by-connectors).
 For example, a Parquet read on `legio:` needs Parquet and Files on
 the same executor. The other Dataset members stay available for computation
-on maps. See [the five-JVM trial](../../scripts/qualification/first-cluster/README.md#placement-à-cinq-jvm).
+on maps. See [the five-JVM trial](../../scripts/qualification/first-cluster/README.md#placement-with-five-jvms).
 
 `Datasets.on(legio)` describes data processing in the style of Spark, without a driver:
 **lazy** transformations on a map or a collection, computed by the members when an

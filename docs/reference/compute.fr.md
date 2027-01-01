@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](compute.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](compute.md)
 
 <!-- À garder synchronisé avec compute.md. -->
 
@@ -8,7 +8,7 @@ Les tâches distribuées, les jobs répliqués, le calcul détaché et les langa
 
 ## Calcul distribué
 
-Pour un membre embarqué, ajoutez [`legio-compute`](../../legio-compute/README.md) et
+Pour un membre embarqué, ajoutez [`legio-compute`](../../legio-compute/README.fr.md) et
 activez le moteur avec `LegioConfig.builder().service(ClusterExecutor.SERVICE).build()`.
 Le serveur et la console activent Dataset, qui demande aussi le calcul.
 Pour utiliser seulement `legio.compute().query(...)` ou `legio.applications()`,
@@ -419,12 +419,12 @@ if (status != null && status.state().equals("SUCCEEDED")) {
   `retain("app-", 1)` retire aussi `app-tools-v3`. Côté opérateur : commandes `apps` et
   `undeploy <id>` de la console et de `legio`, routes `GET /applications` et
   `DELETE /applications/<id>` de `legio-server` (jeton opérateur). La console ne garde que sa
-  version courante (voir [`legio-console`](../../legio-console/README.md#commandes)).
+  version courante (voir [`legio-console`](../../legio-console/README.fr.md#commandes)).
 - `Mandatum.script(runtime, source, input)` accepte un `io.fginc.legio.spi.TaskRuntime`.
-  [`legio-python`](../../legio-python/README.md), ajouté aux membres exécutants, fournit `GraalPython`
+  [`legio-python`](../../legio-python/README.fr.md), ajouté aux membres exécutants, fournit `GraalPython`
   et `ArrowPython`. Réservez ces fonctions à du code de confiance.
 - `Nuntius.connect(URI.create("http://localhost:8080"))` ouvre un client de `legio-server`
-  pour les [maps typées](../../legio-api/README.md#maps-typées), la réplication et les [services](../../legio-api/README.md#services), sans rejoindre le cluster.
+  pour les [maps typées](../../legio-api/README.fr.md#maps-typées), la réplication et les [services](../../legio-api/README.fr.md#services), sans rejoindre le cluster.
   Fermez le client avec un bloc try-with-resources.
 
 La [démo Arrow](../examples/demos.fr.md#cpython-et-arrow) requiert un environnement CPython.

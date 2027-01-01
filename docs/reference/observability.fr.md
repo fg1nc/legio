@@ -1,4 +1,4 @@
-[Guide de Legio](../README.fr.md) / [Référence](../../REFERENCE.fr.md) · [English](observability.md)
+[Guide de Legio](../README.fr.md) / [Référence](../REFERENCE.fr.md) · [English](observability.md)
 
 <!-- À garder synchronisé avec observability.md. -->
 
@@ -45,16 +45,16 @@ nœuds d’un même cluster. Les copies de secours sont comptées séparément.
 Les lignes `legio_batch_…` et `legio_voters_absent` n’existent que sur les nœuds qui ont le service des lots : un
 `legio-server` avec `LEGIO_CP_VOTERS`, ou un membre avec `Batch.COORDINATION`. [Alertes prêtes à copier](../guides/metrics-grafana.fr.md#surveiller-les-lots-durables).
 
-S’y ajoutent les séries `legio_tcp_…` des [échanges TCP](../../legio-metrics/README.md#diagnostiquer-les-échanges-tcp)
-et, avec TLS, les séries `legio_tls_…` des [certificats](../../legio-metrics/README.md#suivre-les-certificats).
+S’y ajoutent les séries `legio_tcp_…` des [échanges TCP](../../legio-metrics/README.fr.md#diagnostiquer-les-échanges-tcp)
+et, avec TLS, les séries `legio_tls_…` des [certificats](../../legio-metrics/README.fr.md#suivre-les-certificats).
 Les séries `legio_jvm_…` décrivent les [ressources de la JVM](#ressources-de-la-jvm).
 
 Avec `LEGIO_JMX=true`, `legio-server` enregistre aussi un MXBean local, lisible dans JConsole, sans ouvrir
-de port JMX distant. [`legio-metrics`](../../legio-metrics/README.md) décrit cet attribut et l’enregistrement
+de port JMX distant. [`legio-metrics`](../../legio-metrics/README.fr.md) décrit cet attribut et l’enregistrement
 dans une application embarquée.
 
 Pour tracer les opérations sur une clé dans une application embarquée, ajoutez
-[`legio-otel`](../../legio-otel/README.md) : chaque appel produit un span, sans clé ni valeur exportée.
+[`legio-otel`](../../legio-otel/README.fr.md) : chaque appel produit un span, sans clé ni valeur exportée.
 `legio-server` peut [envoyer ces traces par OTLP](../guides/traces-grafana.fr.md) sans code, une opération sur cent par
 défaut, et les rattacher à la trace de l’appelant HTTP.
 
@@ -236,7 +236,7 @@ Le nœud courant porte la mention « ce nœud ». Les membres morts ou partis n�
   Il utilise son adresse annoncée (`LEGIO_PUBLIC_ADDRESS` ou détectée) et le port réellement pris,
   ou `LEGIO_HTTP_ADVERTISE` derrière un proxy, un NAT ou dans Kubernetes.
   Un serveur dont l’API écoute sur la boucle locale ne donne aucune adresse aux membres des autres machines : son nom n’a pas de lien.
-- [`legio-console --ui`](../../legio-console/README.md#interface-web) publie l’adresse de sa page
+- [`legio-console --ui`](../../legio-console/README.fr.md#interface-web) publie l’adresse de sa page
   dans `legio.console.url`, sans jeton, même en mode lite. Ouvrez d’abord la session dans le
   même navigateur avec le lien de lancement. Sans `--ui`, le membre n’a pas de page web.
 
@@ -256,7 +256,7 @@ Le nœud courant porte la mention « ce nœud ». Les membres morts ou partis n�
 - **Fichiers** : arborescences de `LegioFiles.on(legio, nom)`, répertoires, téléchargement.
 - **Calculs** : les jobs en cours et ceux terminés depuis moins de 10 minutes. Sélectionnez
   une étape dans le graphe pour consulter les relances et accéder aux partitions lentes.
-  L’onglet **Lots** montre, pour chaque lot durable, [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.md#suivre-un-lot-et-mesurer-le-risque).
+  L’onglet **Lots** montre, pour chaque lot durable, [ce qui est enregistré et ce qu’un arrêt coûterait](../../legio-batch/README.fr.md#suivre-un-lot-et-mesurer-le-risque).
 - **Workflows** : [le graphe, la chronologie et les attentes de chaque workflow](../guides/workflows.fr.md#voir-lexécution),
   et [le fichier](../guides/workflow-files.fr.md#revoir-le-fichier-dans-la-page-web) de ceux qui en ont un.
 
@@ -273,7 +273,7 @@ héberge le secours et « chez ce pair » celles dont il est primaire. Ce décom
 placement prévu. L’onglet **Partitions** indique si une copie est encore en cours de synchronisation.
 
 Les pointillés gris indiquent que le nœud connaît le pair. **Tester les liaisons** lance un
-[ping direct par pair affiché](../../legio-server/README.md#diagnostic-réseau) en état `ALIVE` ou
+[ping direct par pair affiché](../../legio-server/README.fr.md#diagnostic-réseau) en état `ALIVE` ou
 `SUSPECT`. Un trait vert indique une réponse, un trait rouge discontinu un échec du test.
 La durée mesure l’aller-retour depuis le nœud, traitement compris. L’heure de départ et les
 résultats restent visibles une minute. Le rafraîchissement ne relance aucun test. Pour tester

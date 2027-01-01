@@ -74,7 +74,7 @@ builder.export("report", new Report(totals), "parcels", "late_parcels");
 Workflow workflow = builder.build();
 ```
 
-`parcels` is the name of an `ExportDestination`, a class of your application present on every member. The address and the password of the database stay in that class, never in the workflow. See [Export a result (French)](../../legio-workflow/README.md#exporter-un-résultat).
+`parcels` is the name of an `ExportDestination`, a class of your application present on every member. The address and the password of the database stay in that class, never in the workflow. See [Export a result](../../legio-workflow/README.md#export-a-result).
 
 ## 4. Submit and follow
 
@@ -95,7 +95,7 @@ Sending the same request twice starts nothing more. Other code, another input or
 | A step fails | The steps that do not read it finish, then the workflow becomes `FAILED` | Fix it, then submit under another identifier |
 | You cancel, even during an export | The computations stop. The export in progress is written in full or not at all | Look at the table before starting again |
 
-For the configuration of the members, see [Run a workflow (French)](../../legio-workflow/README.md#exécuter-un-workflow).
+For the configuration of the members, see [Run a workflow](../../legio-workflow/README.md#run-a-workflow).
 
 ### See the run
 
@@ -113,7 +113,7 @@ To find out why a workflow took longer than the day before, tick both in the lis
 A workflow [described in a file](workflow-files.md#see-the-file-in-the-web-page) also has a **Fichier** (File) tab.
 
 In Java, `workflows.history(id)` returns the same facts. See
-[Understand a run](../../legio-workflow/README.md#comprendre-une-exécution).
+[Understand a run](../../legio-workflow/README.md#understand-a-run).
 
 ## 5. Forget a finished workflow
 
@@ -146,4 +146,4 @@ The steps present in the backup are reused, the others are computed. An export m
 
 This guarantee stops in two cases. If your tasks do not always return the same result, the maps computed again may differ from the rows already exported. If the database is restored to a date before the export and its step was finished, nothing does it again: forget the workflow, then submit it.
 
-Practise on test machines. See [Start again from a backup (French)](../../legio-workflow/README.md#repartir-dune-sauvegarde) and [Persistence and restore](persistence.md).
+Practise on test machines. See [Start again from a backup](../../legio-workflow/README.md#start-again-from-a-backup) and [Persistence and restore](persistence.md).

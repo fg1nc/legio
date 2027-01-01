@@ -1,144 +1,148 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-otlp
 
-Envoie les logs, les métriques et les traces de [`legio-server`](../legio-server/README.md) par OTLP, le protocole
-d'OpenTelemetry : vers Loki, Prometheus et Tempo (pour les lire dans Grafana), un collecteur OpenTelemetry ou Grafana Alloy.
+[Français](README.fr.md)
 
-- **Dépend de** : [`legio-core`](../legio-core/README.md), [`legio-metrics`](../legio-metrics/README.md),
+Sends the logs, the metrics and the traces of [`legio-server`](../legio-server/README.md) over OTLP, the
+OpenTelemetry protocol: to Loki, Prometheus and Tempo (to read them in Grafana), an OpenTelemetry collector or Grafana Alloy.
+
+- **Depends on**: [`legio-core`](../legio-core/README.md), [`legio-metrics`](../legio-metrics/README.md),
   [`legio-otel`](../legio-otel/README.md), [`legio-reports`](../legio-reports/README.md),
-  Logback et le SDK OpenTelemetry (1.69.1), avec le client HTTP du JDK. Environ 1,5 Mo. Module `io.fginc.legio.otlp`.
-- **Inactif par défaut** : rien n'est envoyé tant qu'aucune destination n'est donnée.
-- **Déjà dans l'image Docker** de `legio-server`, pas dans son archive.
+  Logback and the OpenTelemetry SDK (1.69.1), with the HTTP client of the JDK. About 1.5 MB. Module `io.fginc.legio.otlp`.
+- **Idle by default**: nothing is sent until a destination is given.
+- **Already in the Docker image** of `legio-server`, not in its archive.
 
-## Utilisation
+## Usage
 
 ```bash
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://loki:3100/otlp                                      # logs
-export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1/metrics      # métriques
+export OTEL_EXPORTER_OTLP_METRICS_ENDPOINT=http://prometheus:9090/api/v1/otlp/v1/metrics      # metrics
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://tempo:4318/v1/traces                         # traces
 ```
 
-Hors Docker, copiez d'abord les jars dans le dossier `drivers` du serveur, à côté de `lib` :
+Outside Docker, first copy the jars into the `drivers` folder of the server, next to `lib`:
 
 ```bash
 ./gradlew :legio-otlp:driversArchive     # legio-otlp/build/distributions/legio-otlp-<version>-drivers.zip
 ```
 
-Dans Grafana : [les logs](../docs/guides/logs-grafana.fr.md), [les métriques](../docs/guides/metrics-grafana.fr.md) et
-[les traces](../docs/guides/traces-grafana.fr.md), avec un exemple complet et un tableau de bord.
+In Grafana: [the logs](../docs/guides/logs-grafana.md), [the metrics](../docs/guides/metrics-grafana.md) and
+[the traces](../docs/guides/traces-grafana.md), with a complete example and a dashboard.
 
-## Les logs
+## The logs
 
-Les lignes écrites sur la sortie d'erreur, au même niveau (`INFO` par défaut). La sortie d'erreur ne change pas.
+The lines written to standard error, at the same level (`INFO` by default). Standard error does not change.
 
-| Attribut | Valeur |
+| Attribute | Value |
 |---|---|
-| `service.name` | `legio-server`, sauf `OTEL_SERVICE_NAME` |
-| `service.namespace`, `legio.cluster` | nom du cluster |
-| `service.instance.id` | identifiant du membre |
-| `service.version` | version de Legio |
-| `legio.domain` | partie de Legio qui parle : `partition`, `cluster`, `stream`, `server`… |
+| `service.name` | `legio-server`, unless `OTEL_SERVICE_NAME` is set |
+| `service.namespace`, `legio.cluster` | name of the cluster |
+| `service.instance.id` | identifier of the member |
+| `service.version` | version of Legio |
+| `legio.domain` | the part of Legio that speaks: `partition`, `cluster`, `stream`, `server`… |
 | `thread.name` | thread |
-| `exception.type`, `exception.message`, `exception.stacktrace` | erreur jointe |
+| `exception.type`, `exception.message`, `exception.stacktrace` | attached error |
 
-Une ligne écrite pendant une opération de map, ou une requête HTTP qui a une trace, porte l'identifiant de cette trace.
+A line written during a map operation, or during an HTTP request that has a trace, carries the identifier of that trace.
 
-Les lignes écrites avant que le membre soit prêt sont gardées, puis envoyées avec son identité. Un démarrage
-raté est envoyé aussi.
+The lines written before the member is ready are kept, then sent with its identity. A failed
+startup is sent too.
 
-## Les métriques
+## The metrics
 
-Les mesures de `GET /metrics`, lues au même endroit ([`NodeMetrics`](../legio-metrics/README.md)), une fois par minute.
-`/metrics` et JMX ne changent pas. Aucune clé, valeur ni nom de map n'est envoyé.
+The measurements of `GET /metrics`, read from the same place ([`NodeMetrics`](../legio-metrics/README.md)), once per minute.
+`/metrics` and JMX do not change. No key, value or map name is sent.
 
-| `/metrics` et Prometheus | OTLP |
+| `/metrics` and Prometheus | OTLP |
 |---|---|
 | `legio_primary_entries` | `legio.primary_entries` |
-| `legio_primary_bytes` | `legio.primary_bytes`, unité `By` |
-| `legio_tcp_request_seconds_total` | `legio.tcp_request_seconds`, unité `s`, somme croissante |
+| `legio_primary_bytes` | `legio.primary_bytes`, unit `By` |
+| `legio_tcp_request_seconds_total` | `legio.tcp_request_seconds`, unit `s`, increasing sum |
 
-Prometheus rétablit lui-même les noms de la première colonne. Les compteurs sont toujours cumulés depuis le démarrage :
-`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` est sans effet. Ceux de la JVM (`legio.jvm_…`) partent du démarrage du
-processus Java, les autres de celui du membre. Le cluster, le membre et la version sont décrits par les mêmes
-attributs `service.*` et `legio.cluster` que les logs.
+Prometheus restores the names of the first column by itself. The counters are always cumulative since startup:
+`OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE` has no effect. Those of the JVM (`legio.jvm_…`) start with the
+Java process, the others with the member. The cluster, the member and the version are described by the same
+`service.*` and `legio.cluster` attributes as for the logs.
 
-**Les métriques se demandent explicitement**, contrairement à l'usage d'OpenTelemetry : `OTEL_EXPORTER_OTLP_ENDPOINT`
-seule ne les envoie pas, car elle désigne souvent Loki, qui les refuserait.
+**You must ask for the metrics explicitly**, contrary to OpenTelemetry usage: `OTEL_EXPORTER_OTLP_ENDPOINT`
+alone does not send them, because it often points to Loki, which would refuse them.
 
-## Les traces
+## The traces
 
-Un span `legio.map.<Opération>` par opération sur une clé lancée par ce membre, reprises comprises
-([`legio-otel`](../legio-otel/README.md)). Il porte les mêmes attributs `service.*` et `legio.cluster` que les logs. Un
-échec le marque `ERROR`. Aucune clé, valeur ni nom de map n'est envoyé.
+One span `legio.map.<Operation>` per operation on a key started by this member, retries included
+([`legio-otel`](../legio-otel/README.md)). It carries the same `service.*` and `legio.cluster` attributes as the logs. A
+failure marks it `ERROR`. No key, value or map name is sent.
 
-**Les traces se demandent explicitement**, comme les métriques. Par défaut, une opération sur cent est envoyée.
+**You must ask for the traces explicitly**, like the metrics. By default, one operation in a hundred is sent.
 
-Une requête HTTP reçue avec un en-tête `traceparent` rattache ses opérations à la trace de l'appelant, dont elle suit
-la décision : toutes envoyées s'il est échantillonné, aucune sinon. Quand l'API demande un jeton, l'en-tête n'est lu
-qu'une fois l'appelant autorisé.
+An HTTP request received with a `traceparent` header attaches its operations to the trace of the caller and follows
+the caller's decision: all are sent if it is sampled, none otherwise. When the API requires a token, the header is read
+only once the caller is authorized.
 
-### Coût des traces
+### Cost of the traces
 
-Temps ajouté à l'appelant, sur l'opération la plus courte qui soit : une valeur de 100 octets dans la mémoire du même
-membre, un seul thread, sur un Mac.
+Time added to the caller, on the shortest operation there is: a value of 100 bytes in the memory of the same
+member, a single thread, on a Mac.
 
 | Traces | `get` | `set` |
 |---|---|---|
-| désactivées | 249 ns | 349 ns |
-| 1 % (défaut) | 317 ns | 396 ns |
-| toutes | 404 ns | 522 ns |
+| disabled | 249 ns | 349 ns |
+| 1% (default) | 317 ns | 396 ns |
+| all | 404 ns | 522 ns |
 
-Une opération qui passe par le réseau dure bien plus longtemps, pour le même ajout. Avec toutes les traces, ce débit
-dépasse ce que la file accepte : une partie est perdue, et le temps d'envoi, sur un autre thread, n'est pas compté.
-Pour refaire la mesure : `./gradlew :legio-bench:jmh --args="Tracing"`.
+An operation that crosses the network takes much longer, for the same added time. With all the traces, this rate
+exceeds what the queue accepts: some of them are lost, and the sending time, on another thread, is not counted.
+To run the measurement again: `./gradlew :legio-bench:jmh --args="Tracing"`.
 
 ## Configuration
 
-Les variables [standard d'OpenTelemetry](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/), par exemple :
+The [standard OpenTelemetry](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) variables, for example:
 
-| Variable | Rôle |
+| Variable | Role |
 |---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | destination ; `/v1/logs`, `/v1/metrics` ou `/v1/traces` y est ajouté |
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | destination des logs seuls, adresse complète |
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | destination des métriques seules, adresse complète ; active leur envoi |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | destination des traces seules, adresse complète ; active leur envoi |
-| `OTEL_EXPORTER_OTLP_HEADERS` | en-têtes, par exemple `Authorization=Bearer%20<jeton>` |
-| `OTEL_EXPORTER_OTLP_CERTIFICATE` | certificat PEM de confiance pour HTTPS |
-| `OTEL_LOGS_EXPORTER` | `none` désactive l'envoi des logs ; `otlp` seul vise `http://localhost:4318` |
-| `OTEL_METRICS_EXPORTER` | `otlp` active l'envoi des métriques, `none` le désactive |
-| `OTEL_TRACES_EXPORTER` | `otlp` active l'envoi des traces, `none` le désactive |
-| `OTEL_TRACES_SAMPLER` | choix des opérations envoyées, `parentbased_traceidratio` par défaut ; `always_on` les envoie toutes |
-| `OTEL_TRACES_SAMPLER_ARG` | part envoyée, de 0 à 1 ; 0.01 par défaut si `OTEL_TRACES_SAMPLER` n'est pas définie, 1 sinon |
-| `OTEL_METRIC_EXPORT_INTERVAL` | millisecondes entre deux envois des métriques, 60 000 par défaut |
-| `OTEL_RESOURCE_ATTRIBUTES` | attributs en plus ou à remplacer, `nom=valeur,…` |
-| `OTEL_BLRP_MAX_QUEUE_SIZE` | lignes en attente au plus, 2 048 par défaut |
-| `OTEL_BSP_MAX_QUEUE_SIZE` | spans en attente au plus, 2 048 par défaut |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | destination; `/v1/logs`, `/v1/metrics` or `/v1/traces` is appended to it |
+| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` | destination of the logs only, full address |
+| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` | destination of the metrics only, full address; enables sending them |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | destination of the traces only, full address; enables sending them |
+| `OTEL_EXPORTER_OTLP_HEADERS` | headers, for example `Authorization=Bearer%20<token>` |
+| `OTEL_EXPORTER_OTLP_CERTIFICATE` | trusted PEM certificate for HTTPS |
+| `OTEL_LOGS_EXPORTER` | `none` disables sending the logs; `otlp` alone targets `http://localhost:4318` |
+| `OTEL_METRICS_EXPORTER` | `otlp` enables sending the metrics, `none` disables it |
+| `OTEL_TRACES_EXPORTER` | `otlp` enables sending the traces, `none` disables it |
+| `OTEL_TRACES_SAMPLER` | choice of the operations sent, `parentbased_traceidratio` by default; `always_on` sends them all |
+| `OTEL_TRACES_SAMPLER_ARG` | share sent, from 0 to 1; 0.01 by default if `OTEL_TRACES_SAMPLER` is not set, 1 otherwise |
+| `OTEL_METRIC_EXPORT_INTERVAL` | milliseconds between two exports of the metrics, 60,000 by default |
+| `OTEL_RESOURCE_ATTRIBUTES` | attributes to add or replace, `name=value,…` |
+| `OTEL_BLRP_MAX_QUEUE_SIZE` | maximum number of lines waiting, 2,048 by default |
+| `OTEL_BSP_MAX_QUEUE_SIZE` | maximum number of spans waiting, 2,048 by default |
 
-Seul le protocole `http/protobuf` est pris en charge, pas gRPC (port 4317).
+Only the `http/protobuf` protocol is supported, not gRPC (port 4317).
 
-## Limites
+## Limits
 
-- **L'envoi ne ralentit pas le membre.** Quand la file est pleine ou la destination en panne, les lignes sont perdues.
-  Un avertissement le signale une fois, puis une ligne donne le nombre de pertes à la reprise. La sortie d'erreur garde tout.
-- Une mesure qui n'a pas pu partir manque dans la courbe ; les compteurs, eux, ne perdent rien.
-- Les spans perdus parce que leur file est pleine ne sont pas comptés. Une destination en panne est signalée une fois.
-- Les opérations du démarrage du membre ne sont pas tracées. Un span s'arrête au membre appelant : la trace ne continue
-  pas sur les autres. Les jobs de dataset et de streaming n'ont pas de trace.
-- Un arrêt brutal (`kill -9`) perd les lignes de la dernière seconde. Un arrêt normal attend l'envoi 5 secondes au plus.
-- Un mauvais réglage n'empêche pas le membre de démarrer : `Telemetry not started` en donne la raison.
-- N'utilisez pas en même temps l'agent Java d'OpenTelemetry : les logs arriveraient deux fois.
-- Les logs peuvent citer des noms de maps ou des adresses. Utilisez HTTPS hors d'un réseau de confiance.
+- **Sending does not slow the member down.** When the queue is full or the destination is down, the lines are lost.
+  A warning reports it once, then a line gives the number of losses when sending resumes. Standard error keeps everything.
+- A measurement that could not be sent is missing from the curve; the counters lose nothing.
+- The spans lost because their queue is full are not counted. A destination that is down is reported once.
+- The operations of the member's startup are not traced. A span stops at the calling member: the trace does not continue
+  on the others. The dataset and streaming jobs have no trace.
+- A hard stop (`kill -9`) loses the lines of the last second. A normal stop waits at most 5 seconds for the sending.
+- A wrong setting does not prevent the member from starting: `Telemetry not started` gives the reason.
+- Do not use the OpenTelemetry Java agent at the same time: the logs would arrive twice.
+- The logs can quote map names or addresses. Use HTTPS outside a trusted network.
 
 
-### Essai avec l’agent Java seul
+### Trial with the Java agent alone
 
-Lors d’un essai antérieur à la bêta publique, avec `legio-server` sous JDK 25 et sans module
-`legio-otlp`, l’agent Java
-OpenTelemetry 2.34.0 a transmis la ligne de démarrage Logback à un récepteur HTTP local.
-Pour reproduire cet essai avec un collecteur à l’écoute sur le port 4318, lancer le serveur
-avec `JAVA_TOOL_OPTIONS=-javaagent:/chemin/opentelemetry-javaagent.jar`,
+In a trial before the public beta, with `legio-server` on JDK 25 and without the
+`legio-otlp` module, the OpenTelemetry Java agent
+2.34.0 passed the Logback startup line to a local HTTP receiver.
+To reproduce this trial with a collector listening on port 4318, start the server
+with `JAVA_TOOL_OPTIONS=-javaagent:/path/opentelemetry-javaagent.jar`,
 `OTEL_LOGS_EXPORTER=otlp`, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`,
-`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` et `OTEL_SERVICE_NAME=legio-server`.
-Les trois envois reçus sur `/v1/logs` contenaient les attributs de service, dont
-`service.instance.id`, sans `legio.cluster` ni `legio.domain`. L’intégration native connaît
-le membre après son entrée dans le cluster et conserve le contexte de trace de chaque événement,
-y compris pour les lignes en attente au démarrage. Le domaine `external` désigne les autres bibliothèques.
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` and `OTEL_SERVICE_NAME=legio-server`.
+The three exports received on `/v1/logs` contained the service attributes, including
+`service.instance.id`, without `legio.cluster` or `legio.domain`. The native integration knows
+the member after it joins the cluster and keeps the trace context of each event,
+including for the lines waiting at startup. The `external` domain denotes the other libraries.

@@ -50,7 +50,7 @@ On a protected server, use an operator token.
 
 ## Collection limits
 
-The [HTTP service](../../legio-server/README.md#diagnostic-réseau) sends the key in the body
+The [HTTP service](../../legio-server/README.md#network-diagnosis) sends the key in the body
 of the request. Each queried member keeps the serialized key and its counters in memory
 for eight seconds after the last request, then removes them at the next housekeeping pass.
 The follow-up reads no value and does not extend the lifetime of the entry.

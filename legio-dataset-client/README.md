@@ -1,64 +1,68 @@
-# Soumettre un Dataset depuis un membre sans moteur
+<!-- Keep in sync with README.fr.md. -->
 
-Ajoutez `io.fginc.legio:legio-dataset-client` à la version du cluster. En JPMS, déclarez
-`requires io.fginc.legio.dataset.client;`. Ce client apporte le cœur et son API.
-Il s’utilise depuis un membre du cluster, y compris un membre léger.
+# Submit a Dataset from a member without an engine
 
-Sur au moins un autre membre, installez [`legio-dataset`](../legio-dataset/README.md)
-et activez `service(Datasets.SERVICE)`. Attendez son annonce avec
-`node.serviceDirectory().targets(Datasets.SERVICE)`. Le client peut être créé
-avant cette annonce. Il recherche une cible à chaque appel.
+[Français](README.fr.md)
+
+Add `io.fginc.legio:legio-dataset-client` at the version of the cluster. In JPMS, declare
+`requires io.fginc.legio.dataset.client;`. This client brings the core and its API.
+You use it from a member of the cluster, including a lite member.
+
+On at least one other member, install [`legio-dataset`](../legio-dataset/README.md)
+and enable `service(Datasets.SERVICE)`. Wait for its announcement with
+`node.serviceDirectory().targets(Datasets.SERVICE)`. The client can be created
+before this announcement. It looks for a target at each call.
 
 ```java
 import io.fginc.legio.dataset.client.DatasetClient;
 
 var datasets = DatasetClient.connect(node);
-long entries = datasets.fromMap("prix").count();
+long entries = datasets.fromMap("prices").count();
 var job = datasets.range(0, 100, 4).countTracked();
 long count = job.result().join();  // 100
 var progress = datasets.job(job.id()).orElseThrow();
 ```
 
-Le premier comptage lit une map sans conserver de plan. La forme
-`new DatasetClient(node.serviceDirectory()).count("prix")` renvoie toujours une
-future. Le second comptage crée un job dont on peut consulter les étapes et
-les [diagnostics](../legio-dataset/README.md). Le membre qui reçoit la soumission
-est enregistré comme soumissionnaire du moteur. L’appelant conserve le handle.
-L’appel `Datasets.on(node)` reste réservé au moteur local.
+The first count reads a map without keeping a plan. The form
+`new DatasetClient(node.serviceDirectory()).count("prices")` always returns a
+future. The second count creates a job whose stages and
+[diagnostics](../legio-dataset/README.md) you can consult. The member that receives the submission
+is recorded as the submitter in the engine. The caller keeps the handle.
+The call `Datasets.on(node)` stays reserved for the local engine.
 
-## Répartition du travail
+## Division of the work
 
-- L’application construit le plan, énumère les sources, prépare les destinations
-  et termine les écritures. Les fonctions de visite du résultat restent locales.
-  Le plan capture la configuration de la destination avant `prepare`.
-- Le coordinateur distant vérifie les [contrats de chaque étape](../docs/reference/member-capabilities.fr.md#capacités-fournies-par-les-connecteurs)
-  et attribue le travail. Installez les connecteurs et classes applicatives
-  nécessaires sur les exécuteurs concernés.
-- Pour SQL, utilisez `LegioSql.on(datasets)` avec `legio-sql`. Pour Parquet sur
-  `legio:`, activez aussi `legio-files` sur le demandeur qui consulte les
-  métadonnées et sur les lecteurs. Voir [l’essai à six JVM](../scripts/qualification/first-cluster/README.md#soumission-sql-à-six-jvm).
+- The application builds the plan, enumerates the sources, prepares the destinations
+  and finishes the writes. The functions that visit the result stay local.
+  The plan captures the configuration of the destination before `prepare`.
+- The remote coordinator checks the [contracts of each stage](../docs/reference/member-capabilities.md#capabilities-provided-by-connectors)
+  and assigns the work. Install the connectors and application classes
+  needed on the executors concerned.
+- For SQL, use `LegioSql.on(datasets)` with `legio-sql`. For Parquet on
+  `legio:`, also enable `legio-files` on the requester that reads the
+  metadata and on the readers. See [the six-JVM trial](../scripts/qualification/first-cluster/README.md#sql-submission-with-six-jvms).
 
-## Délais et reprise
+## Timeouts and recovery
 
-Le plan et la réponse doivent chacun tenir dans un message du service. Même
-pour une visite locale avec arrêt anticipé, le résultat transite en une réponse.
-Préférez une agrégation ou une écriture distribuée pour un grand volume.
-Le délai `callTimeout` s’applique à chaque appel, y compris l’attente du résultat.
-La perte de la réponse peut laisser des effets déjà produits. Le client ne
-resoumet pas automatiquement une action ordinaire. Annuler la future locale ne
-garantit pas l’arrêt du travail à distance.
+The plan and the response must each fit in one message of the service. Even
+for a local visit that stops early, the result travels in one response.
+Prefer an aggregation or a distributed write for a large volume.
+The `callTimeout` applies to each call, including the wait for the result.
+If the response is lost, effects already produced can remain. The client does not
+automatically submit an ordinary action again. Canceling the local future does not
+guarantee that the remote work stops.
 
-Avec des [votants fixes](../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c),
-`countRecoverable("inventaire")` et `collectRecoverable("inventaire")` attendent
-l’acceptation par la majorité avant de rendre un handle. L’observation du résultat
-est un deuxième appel. Après une coupure, réutilisez la même clé et le même plan
-pour retrouver la décision. Une clé déjà liée à un autre plan est refusée.
+With [fixed voters](../legio-dataset/README.md#resume-a-job-after-the-loss-of-c),
+`countRecoverable("inventory")` and `collectRecoverable("inventory")` wait for
+the acceptance by the majority before they return a handle. Observing the result
+is a second call. After an interruption, use the same key and the same plan again
+to find the decision. A key already bound to another plan is refused.
 
-## Vérifier votre propre destination
+## Check your own destination
 
-Une destination qui rend `true` dans `DataSink.repeatable()` accepte `dataset.write(identifiant, sink)`, donc d’être
-[relancée après un arrêt](../docs/reference/datasets.fr.md#relancer-un-export-après-un-arrêt). Les fixtures de test de ce module
-vérifient ce contrat sans cluster :
+A destination that returns `true` in `DataSink.repeatable()` accepts `dataset.write(id, sink)`, and so accepts being
+[run again after a stop](../docs/reference/datasets.md#run-an-export-again-after-a-stop). The test fixtures of this module
+check this contract without a cluster:
 
 ```kotlin
 dependencies {
@@ -66,8 +70,8 @@ dependencies {
 }
 ```
 
-Étendez `io.fginc.legio.dataset.testing.DataSinkContract`. Il arrête l’export après chacun de ses effets, puis une seconde fois
-pendant la reprise, perd chaque réponse, envoie des tentatives en retard, change le nombre de partitions et lance deux
-exécutions à la fois. `InterruptedFiles` coupe les opérations d’une destination qui écrit des fichiers.
-Pour une autre technologie, appelez `Interruptions` autour de ses opérations, comme `JdbcSinkContractTest` le fait
-avec une connexion JDBC.
+Extend `io.fginc.legio.dataset.testing.DataSinkContract`. It stops the export after each of its effects, then a second time
+during the recovery, loses each response, sends late attempts, changes the number of partitions and starts two
+runs at once. `InterruptedFiles` cuts the operations of a destination that writes files.
+For another technology, call `Interruptions` around its operations, as `JdbcSinkContractTest` does
+with a JDBC connection.

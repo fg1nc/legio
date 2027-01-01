@@ -33,8 +33,7 @@ def docs_only(base):
     except subprocess.CalledProcessError:
         return False
     return bool(diff) and all(
-        path in (b"README.md", b"README.fr.md", b"CONTRIBUTING.md", b"CONTRIBUTING.fr.md", b"ARCHITECTURE.md",
-                 b"CHANGELOG.md", b"ROADMAP.md", b"SECURITY.md", b"SECURITY.fr.md")
+        path in (b"README.md", b"README.fr.md")
         or (path.startswith(b"docs/") and path.endswith(b".md") and path not in CHECKED_BY_THE_BUILD)
         for path in diff.rstrip(b"\0").split(b"\0")
     )

@@ -1,49 +1,53 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-coordination
 
-Un moteur utilise `Mandates` pour décider quel membre peut valider l’avancement
-d’un job. Le module dépend des contrats publics du cœur. Il ne connaît ni le
-format des plans ni la manière de recalculer une partition.
+[Français](README.fr.md)
 
-## Configurer les votants
+An engine uses `Mandates` to decide which member can validate the progress
+of a job. The module depends on the public contracts of the core. It knows neither the
+format of the plans nor how to recompute a partition.
 
-Fixez `nodeId` sur chaque votant (`LEGIO_NODE_ID`). Déclarez la même liste `cpVoters("A", "B", "D")`
-(`LEGIO_CP_VOTERS=A,B,D`) sur **tous** les membres, clients du registre compris. La liste s’applique à
-tous les groupes CP du cluster. Elle remplace la sélection automatique par
-`cpMemberCount`. Un membre sans partitions peut voter. Un membre sans moteur
-peut répliquer le registre en ajoutant [`legio-raft`](../legio-raft/README.md)
-au cœur. Sur les membres équipés de `legio-coordination`, Gradle et Maven
-apportent cette dépendance à l’exécution.
+## Configure the voters
 
-Il faut au moins trois identifiants distincts. Tous les votants doivent se
-rencontrer au premier démarrage. Ensuite deux sur trois suffisent à valider
-une décision. Une suspicion de panne ne modifie jamais la liste.
+Set `nodeId` on each voter (`LEGIO_NODE_ID`). Declare the same list `cpVoters("A", "B", "D")`
+(`LEGIO_CP_VOTERS=A,B,D`) on **all** the members, including the clients of the registry. The list applies to
+all the CP groups of the cluster. It replaces the automatic selection through
+`cpMemberCount`. A member without partitions can vote. A member without an engine
+can replicate the registry if you add [`legio-raft`](../legio-raft/README.md)
+to the core. On members equipped with `legio-coordination`, Gradle and Maven
+bring this dependency at runtime.
 
-Le journal Raft persiste sur les membres de données configurés avec des maps
-persistantes. Un membre sans partitions garde son journal en mémoire. Après
-un redémarrage avec un journal vide, le même `nodeId` ne restitue pas le vote
-perdu. Si les votants doivent retrouver leur place après redémarrage, choisissez
-des membres de données avec persistance. Le scénario A, B et D teste la perte
-d’un membre pendant la vie du cluster.
+At least three distinct identifiers are needed. All the voters must
+meet at the first startup. After that, two out of three are enough to validate
+a decision. A suspected failure never changes the list.
 
-## Décisions
+The Raft log persists on the data members configured with persistent
+maps. A member without partitions keeps its log in memory. After
+a restart with an empty log, the same `nodeId` does not bring back the lost
+vote. If the voters must take their place again after a restart, choose
+data members with persistence. The scenario with A, B and D tests the loss
+of a member during the life of the cluster.
 
-Le cœur fournit `EngineHost.Registry`, un espace privé par nom et version du
-service, dans le groupe Raft `legio.engines`. Le registre compare et remplace
-un enregistrement et actualise l’index des jobs actifs dans la même transaction.
-Cette décision est répliquée par une machine à états dédiée dans `legio-raft`.
-Les maps CP de l’application ne donnent pas accès à ces entrées. Le module
-[`legio-cp`](../legio-cp/README.md) est facultatif pour un votant qui participe
-uniquement à la coordination des moteurs. Les anciens journaux et instantanés
-du registre ne sont pas compatibles avec ce format.
+## Decisions
 
-- `create` associe une clé libre au plan, au membre et au mandat 1.
-- `claim` compare l’état lu et incrémente le mandat lors du transfert.
-- `publish` exige le même propriétaire, le même mandat et la même révision.
-  Une décision finale ferme le job et le retire de l’index actif.
-- `forget` efface l’enregistrement, s’il n’a pas changé depuis sa lecture. La clé redevient libre.
-- Après une réponse perdue, relisez la décision. Le délai écoulé ne permet
-  pas de conclure que l’écriture a échoué.
+The core provides `EngineHost.Registry`, a private space per service name and
+version, in the Raft group `legio.engines`. The registry compares and replaces
+a record and updates the index of the active jobs in the same transaction.
+This decision is replicated by a dedicated state machine in `legio-raft`.
+The CP maps of the application give no access to these entries. The module
+[`legio-cp`](../legio-cp/README.md) is optional for a voter that takes part
+only in the coordination of the engines. The old logs and snapshots
+of the registry are not compatible with this format.
 
-Le moteur contrôle la disponibilité et la réplication des objets référencés.
-Les effets externes exigent leurs propres garanties de déduplication.
-Voir [la reprise Dataset](../legio-dataset/README.md#reprendre-un-job-après-la-perte-de-c).
+- `create` associates a free key with the plan, the member and mandate 1.
+- `claim` compares the state read and increments the mandate at the transfer.
+- `publish` requires the same owner, the same mandate and the same revision.
+  A final decision closes the job and removes it from the active index.
+- `forget` erases the record, if it has not changed since it was read. The key becomes free again.
+- After a lost response, read the decision again. The time elapsed does not allow
+  you to conclude that the write failed.
+
+The engine checks the availability and the replication of the referenced objects.
+External effects require their own deduplication guarantees.
+See [Dataset recovery](../legio-dataset/README.md#resume-a-job-after-the-loss-of-c).

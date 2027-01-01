@@ -1,23 +1,27 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-stream
 
-Importez `io.fginc.legio.stream.api.*` pour utiliser la façade locale. Voir les [dépendances par rôle](../docs/reference/member-capabilities.fr.md#façades-et-contrats).
+[Français](README.fr.md)
 
-Ajoutez `io.fginc.legio:legio-stream` à la version du cœur sur chaque membre qui
-coordonne ou exécute un flux. L’appel `service(Streams.SERVICE)` annonce
-`stream@1`. Le moteur utilise les codecs de `legio-compute` et les mandats de
-`legio-coordination`. Il peut fonctionner sans activer Compute ni installer
-Dataset. Le code des opérateurs et les connecteurs utilisés doivent être
-disponibles sur chaque participant.
+Import `io.fginc.legio.stream.api.*` to use the local facade. See the [dependencies by role](../docs/reference/member-capabilities.md#facades-and-contracts).
 
-Sur un membre qui soumet des flux à distance, installez
-[`legio-stream-client`](../legio-stream-client/README.md) et appelez
-`StreamClient.connect(node)`. Cette vue expose la construction du flux et
-son suivi. Le module moteur apporte ce client par dépendance transitive.
+Add `io.fginc.legio:legio-stream`, at the version of the core, to each member that
+coordinates or runs a stream. The call `service(Streams.SERVICE)` announces
+`stream@1`. The engine uses the codecs of `legio-compute` and the mandates of
+`legio-coordination`. It can work without enabling Compute or installing
+Dataset. The code of the operators and the connectors used must be
+available on each participant.
 
-## Démarrer un flux
+On a member that submits streams remotely, install
+[`legio-stream-client`](../legio-stream-client/README.md) and call
+`StreamClient.connect(node)`. This view exposes the building of the stream and
+its tracking. The engine module brings this client as a transitive dependency.
 
-Sur un membre disposant du module, ce job recopie les commandes urgentes d’un
-topic à l’autre tant que le cluster reste actif.
+## Start a stream
+
+On a member that has the module, this job copies the urgent orders from one
+topic to the other as long as the cluster stays active.
 
 ```java
 var config = LegioConfig.builder()
@@ -32,35 +36,35 @@ var job = Streams.on(node)
         .start("priority-orders");
 ```
 
-Utilisez `job.cancel()` pour arrêter le flux et `node.close()` pour arrêter
-le membre. Le chargement du JAR seul laisse le service désactivé.
-`Streams.on(node)` lève une `LegioException` si le membre ne participe pas.
+Use `job.cancel()` to stop the stream and `node.close()` to stop
+the member. Loading the JAR alone leaves the service disabled.
+`Streams.on(node)` throws a `LegioException` if the member does not participate.
 
-## Placer les opérateurs
+## Place the operators
 
-Chaque source et chaque destination, y compris celle des événements tardifs,
-peut déclarer les versions de services nécessaires via `requirements()`. Les
-chemins `legio:/` demandent `files@1`. Les chemins locaux ne demandent aucun service supplémentaire.
-Pour les sources et destinations de type topic Legio, installez
-[`legio-collections`](../legio-collections/README.md) sur tous les membres. La présence
-du JAR suffit, sans appel à `service(...)`.
+Each source and each destination, including the one for late events,
+can declare the versions of the services it needs through `requirements()`.
+`legio:/` paths ask for `files@1`. Local paths ask for no additional service.
+For sources and destinations that are Legio topics, install
+[`legio-collections`](../legio-collections/README.md) on all members. The presence
+of the JAR is enough, without a call to `service(...)`.
 
-Chaque sous-tâche reçoit le plan Java complet. Tous les membres qui exécutent
-une sous-tâche ou reprennent la coordination doivent donc réunir `stream@1`
-et toutes les capacités du plan. Par exemple, pour lire Kafka et écrire dans
-`legio:/`, un même membre doit annoncer `stream@1`, `stream.kafka@1` et
-`files@1`. Si aucun membre ne convient au démarrage, `start` lève une
-`LegioException` avant de lister les partitions de la source ou d’enregistrer
-le job. Si le dernier exécutant compatible quitte le cluster, le redéploiement
-attend le retour d’un membre compatible.
+Each subtask receives the complete Java plan. All the members that run
+a subtask or take over the coordination must therefore have both `stream@1`
+and all the capabilities of the plan. For example, to read Kafka and write to
+`legio:/`, one member must announce `stream@1`, `stream.kafka@1` and
+`files@1`. If no member is suitable at the start, `start` throws a
+`LegioException` before it lists the partitions of the source or records
+the job. If the last compatible executor leaves the cluster, the redeployment
+waits for a compatible member to come back.
 
-## Reprendre un flux avec des mandats
+## Resume a stream with mandates
 
-A et B possèdent les partitions et ajoutent [`legio-raft`](../legio-raft/README.md)
-au cœur. Sur C et D, Streaming apporte ce module à l’exécution.
-C et D exécutent le flux sans posséder de partition. Pour quatre membres d’un
-même cluster, appliquez les réglages suivants à chaque constructeur. La liste
-des votants fixes doit être identique partout.
+A and B own the partitions and add [`legio-raft`](../legio-raft/README.md)
+to the core. On C and D, Streaming brings this module at runtime.
+C and D run the stream without owning a partition. For four members of the
+same cluster, apply the following settings to each builder. The list
+of fixed voters must be identical everywhere.
 
 ```java
 var builder = LegioConfig.builder().nodeId(id).cpVoters("A", "B", "D");
@@ -71,46 +75,46 @@ if (id.equals("C") || id.equals("D")) {
 }
 ```
 
-Attendez que `node.serviceDirectory().targets(Streams.SERVICE)` indique deux
-participants avant de soumettre le job sur C. Chaque déploiement enregistre
-la génération du job, les membres affectés aux sous-tâches et la génération
-du processus de chacun. Seules les sous-tâches affectées injectent les
-barrières et les acquittent. A et B répliquent les octets du plan, des
-positions de lecture et des snapshots.
+Wait until `node.serviceDirectory().targets(Streams.SERVICE)` shows two
+participants before you submit the job on C. Each deployment records
+the generation of the job, the members assigned to the subtasks and the generation
+of the process of each one. Only the assigned subtasks inject the
+barriers and acknowledge them. A and B replicate the bytes of the plan, of the
+read positions and of the snapshots.
 
-Si C disparaît pendant un checkpoint, D acquiert un nouveau mandat. Le registre
-CP arbitre dans une même entrée le changement de propriétaire et la validation
-du checkpoint. D abandonne le checkpoint incomplet et repart du dernier
-checkpoint validé. Un ancien acquittement ne peut plus autoriser la publication
-des sorties préparées sur C. Sans majorité des votants, la validation attend
-le retour du quorum.
+If C disappears during a checkpoint, D acquires a new mandate. The CP
+registry arbitrates, in a single entry, the change of owner and the validation
+of the checkpoint. D abandons the incomplete checkpoint and restarts from the last
+validated checkpoint. An old acknowledgment can no longer authorize the publication
+of the outputs prepared on C. Without a majority of the voters, the validation waits
+for the quorum to come back.
 
-Sans votants fixes, la coordination repose sur les opérations conditionnelles
-des maps réservées. Sans intervalle de checkpoint, les lecteurs repartent de
-leur position initiale. La garantie de traitement exactement une fois dépend
-aussi des connecteurs. La source doit pouvoir relire les données depuis sa
-position enregistrée et la destination doit différer la publication jusqu’au
-commit et accepter qu’il soit rejoué. Une écriture externe déjà visible ne peut
-pas être annulée par le registre.
+Without fixed voters, the coordination relies on the conditional operations
+of the reserved maps. Without a checkpoint interval, the readers restart from
+their initial position. The exactly-once processing guarantee also depends
+on the connectors. The source must be able to read the data again from its
+recorded position, and the destination must defer the publication until the
+commit and accept that the commit is replayed. The registry cannot undo an external
+write that is already visible.
 
-## Vérifier la reprise
+## Check the recovery
 
-Le test unitaire intercale une prise de mandat entre le dernier acquittement
-et la publication. La simulation coupe C après la préparation d’une transaction,
-le réintègre et vérifie chaque élément publié et chaque compteur par clé.
+The unit test inserts an acquisition of the mandate between the last acknowledgment
+and the publication. The simulation cuts C off after a transaction is prepared,
+brings it back and checks each published element and each counter by key.
 
 ```shell
 ./gradlew :legio-stream:test
 ./gradlew :legio-core:simTest --tests '*SimulatedStreamExactlyOnceTest.storageOnly*'
 ```
 
-## Reprendre un flux depuis un point de sauvegarde
+## Resume a stream from a savepoint
 
-Un checkpoint permet au moteur de redémarrer le même job après une panne.
-Un point de sauvegarde (savepoint) est une copie indépendante du dernier checkpoint
-complet. Vous choisissez sa durée de conservation et vous pouvez lancer un nouveau job
-avec un autre parallélisme. Activez les checkpoints dès la soumission et exportez
-depuis un membre qui exécute le service de flux.
+A checkpoint lets the engine restart the same job after a failure.
+A savepoint is an independent copy of the last complete
+checkpoint. You choose how long to keep it, and you can start a new job
+with another parallelism. Enable checkpoints from the submission, and export
+from a member that runs the stream service.
 
 ```java
 var plan = Streams.on(node)
@@ -118,47 +122,47 @@ var plan = Streams.on(node)
         .to(TopicStreamSink.<String>of("received", 4096));
 var job = plan.start("orders-v1", 1);
 var wait = java.time.Duration.ofSeconds(60);
-if (!job.awaitCheckpoint(1, wait)) throw new IllegalStateException("Checkpoint absent");
+if (!job.awaitCheckpoint(1, wait)) throw new IllegalStateException("No checkpoint");
 var point = job.savepoint("orders-v1");
 var file = java.nio.file.Path.of("orders.lsp");
 java.nio.file.Files.write(file, point.toBytes(), java.nio.file.StandardOpenOption.CREATE_NEW);
 var verified = StreamSavepoint.fromBytes(java.nio.file.Files.readAllBytes(file));
 job.cancel();
 if (job.awaitTermination(wait) != StreamJob.Status.CANCELLED) {
-    throw new IllegalStateException("Ancien job encore actif");
+    throw new IllegalStateException("Old job still active");
 }
 var resumed = plan.startFrom("orders-replay", 3, "orders-v1", verified);
 ```
 
-Le nom du nouveau job est libre. L’identifiant de schéma couvre les versions de vos
-fonctions, types et codecs. Utilisez le même plan sérialisé et des codecs compatibles.
-Une empreinte différente, un autre schéma, un fichier tronqué, une partition source
-manquante ou une destination incompatible font échouer la reprise. Si le nettoyage supprime un fragment pendant la copie, le moteur
-recommence tout l’export depuis un checkpoint complet plus récent, dans la limite du délai
-des opérations. Sans nouveau checkpoint ou après ce délai, l’export échoue. Tous les fragments lus
-appartiennent à une seule génération complète. La somme de contrôle détecte les
-altérations accidentelles. Réservez ces fichiers aux opérateurs de confiance. Ils
-peuvent contenir des valeurs métier et des informations sur les transactions préparées.
+You can choose any name for the new job. The schema identifier covers the versions of your
+functions, types and codecs. Use the same serialized plan and compatible codecs.
+A different fingerprint, another schema, a truncated file, a missing source
+partition or an incompatible destination makes the resume fail. If the cleanup deletes a chunk during the copy, the engine
+starts the whole export again from a more recent complete checkpoint, within the operation
+timeout. Without a new checkpoint, or after this timeout, the export fails. All the chunks read
+belong to a single complete generation. The checksum detects
+accidental corruption. Keep these files for trusted operators. They
+can contain business values and information about the prepared transactions.
 
-- Les positions, la fin de chaque partition et les horodatages suivent les identifiants
-  de source. Le parallélisme de la source est limité au nombre de partitions. Un topic
-  n’en possède qu’une. Sur le job repris, une position de topic expirée arrête la lecture.
-- Les opérateurs après `keyBy` peuvent passer de 1 à 3 sous-tâches dans cet exemple si
-  vous en ajoutez au plan initial. Les clés, valeurs, minuteries et fenêtres de session
-  ouvertes sont redistribuées avec la même fonction de partitionnement que les événements.
-  Lors du redimensionnement, le moteur conserve le minimum des bornes de temps pour ne
-  pas fermer prématurément les fenêtres les plus lentes.
-- Conservez une capacité suffisante pour les entrées reçues pendant l’arrêt. Une source
-  personnalisée doit pouvoir rouvrir ses positions. Les [événements rejetés](../legio-stream-client/REJETS.md)
-  se rejouent par date et position, avec contrôle du retard et de la rétention.
-- L’export laisse le job d’origine actif. Attendez son arrêt propre et la fin des
-  écritures avant de reprendre. Les sorties postérieures au checkpoint peuvent être
-  répétées. Dédupliquez-les par identifiant métier. Le nouveau job utilise sa propre
-  numérotation et ne reprend aucune transaction de l’ancien. Les topics et la file de
-  rejets acceptent ce rejeu. Les destinations transactionnelles, dont les fichiers,
-  restent exclues par défaut. Leur protocole de validation en deux phases continue
-  de s’appliquer aux redémarrages automatiques du même job.
-- Le point de sauvegarde est transporté avec le plan du nouveau job. Leur taille cumulée
-  doit tenir dans les limites de transport et de stockage du plan. Au démarrage, chaque
-  nouvelle sous-tâche parcourt les anciens fragments de son opérateur. Les checkpoints
-  suivants prennent ensuite le relais.
+- The positions, the end of each partition and the timestamps follow the identifiers
+  of the source. The parallelism of the source is limited to the number of partitions. A topic
+  has only one. On the resumed job, an expired topic position stops the read.
+- The operators after `keyBy` can go from 1 to 3 subtasks in this example if
+  you add some to the initial plan. The keys, values, timers and open session
+  windows are redistributed with the same partitioning function as the events.
+  During the resizing, the engine keeps the minimum of the time bounds so as not
+  to close the slowest windows too early.
+- Keep enough capacity for the entries received during the stop. A custom
+  source must be able to reopen its positions. The [rejected events](../docs/guides/rejected-events.md)
+  are replayed by date and position, with a check of the lag and of the retention.
+- The export leaves the original job active. Wait for its clean stop and the end of the
+  writes before you resume. The outputs after the checkpoint can be
+  repeated. Deduplicate them by business identifier. The new job uses its own
+  numbering and takes over no transaction from the old one. Topics and the
+  dead letter queue accept this replay. Transactional destinations, including files,
+  stay excluded by default. Their two-phase commit protocol still
+  applies to the automatic restarts of the same job.
+- The savepoint is carried with the plan of the new job. Their combined size
+  must fit in the transport and storage limits of the plan. At startup, each
+  new subtask goes through the old chunks of its operator. The following
+  checkpoints then take over.

@@ -1,4 +1,4 @@
-[Legio guides](../README.md) / [Reference](../../REFERENCE.md) · [Français](multimap.fr.md)
+[Legio guides](../README.md) / [Reference](../REFERENCE.md) · [Français](multimap.fr.md)
 
 <!-- Keep in sync with multimap.fr.md. -->
 
@@ -114,6 +114,6 @@ The values stay in memory and are not covered by map encryption or by persistent
 ## Over HTTP
 
 Nuntius uses the capability `multimap/1`, which the server [announces](maps.md#capabilities-of-a-server). A server
-that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#structures-distribuées)
+that lacks it does not know the routes and changes nothing. The [routes](../../legio-server/README.md#distributed-structures)
 follow the rights given to the exact name: `read=orders` for `values` and `count`, `rw=orders` for the
 changes. The Python client offers the same operations with `multi_map("orders")`.

@@ -39,7 +39,7 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<jeton>"
 ```
 
 The Docker image already contains the module. For an installation without Docker, add the jars of
-[`legio-otlp`](../../legio-otlp/README.md#utilisation) to the `drivers` folder. With the
+[`legio-otlp`](../../legio-otlp/README.md#usage) to the `drivers` folder. With the
 [Helm chart](../../charts/legio/README.md), pass these variables through `extraEnv`, and the token from a `Secret`.
 
 ## Search

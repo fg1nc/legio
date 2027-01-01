@@ -1,27 +1,31 @@
+<!-- Keep in sync with README.fr.md. -->
+
 # legio-dataset-files
 
-Ce que partagent les connecteurs de fichiers des datasets, [CSV](../legio-dataset-csv/README.md) et
-[Parquet](../legio-dataset-parquet/README.md) : trouver les fichiers d’un emplacement, et écrire un fichier par
-partition, une seule fois, même si toute l’écriture est relancée (`PartFiles`). Le module n’a aucune dépendance et ne connaît aucun format.
+[Français](README.fr.md)
 
-Pendant une écriture, le répertoire contient des fichiers cachés, supprimés à la fin :
+What the file connectors of datasets, [CSV](../legio-dataset-csv/README.md) and
+[Parquet](../legio-dataset-parquet/README.md), share: finding the files of a location, and writing one file per
+partition, only once, even if the whole write is run again (`PartFiles`). The module has no dependency and knows no format.
 
-| Fichier | Rôle |
+During a write, the directory contains hidden files, deleted at the end:
+
+| File | Role |
 |---|---|
-| `.write.<id><extension>.<partitions>` | L’écriture `<id>` est annoncée ici. Une relance avec un autre nombre de partitions est refusée. |
-| `.part-0000N<extension>.<id>` | La partition est écrite, pas encore visible. Avec `.<uuid>.tmp` en plus, une tentative est en cours. |
-| `.committing.<id>.<uuid>` | Une exécution veut le répertoire et vérifie qu’elle y est seule. Elle retire ce fichier si une autre écriture est là. |
-| `.commit.<id>` | L’écriture a pris le répertoire et montre ses fichiers. Une relance continue les renommages. |
-| `.overwrites.<id>.<uuid>` | Les noms des fichiers et marques que l’écriture pourra remplacer, un par ligne : ceux vus à son annonce. |
-| `.earlier.<uuid>` | Le `_SUCCESS` d’une écriture en cours de remplacement. |
-| `.gone.<uuid>` | Un fichier de l’écriture remplacée, sur le point d’être supprimé. |
+| `.write.<id><extension>.<partitions>` | The write `<id>` is announced here. A new run with another number of partitions is refused. |
+| `.part-0000N<extension>.<id>` | The partition is written, not visible yet. With `.<uuid>.tmp` added, an attempt is in progress. |
+| `.committing.<id>.<uuid>` | A run wants the directory and checks that it is alone there. It removes this file if another write is there. |
+| `.commit.<id>` | The write has taken the directory and shows its files. A new run continues the renames. |
+| `.overwrites.<id>.<uuid>` | The names of the files and marks that the write will be able to replace, one per line: those seen when it was announced. |
+| `.earlier.<uuid>` | The `_SUCCESS` of a write that is being replaced. |
+| `.gone.<uuid>` | A file of the replaced write, about to be deleted. |
 
-Avec remplacement, les fichiers de l’écriture précédente restent visibles jusqu’à ce que toutes les partitions soient
-écrites. La validation met alors `_SUCCESS` de côté, supprime ces fichiers, puis montre les nouveaux. Entre-temps, le
-répertoire montre une partie d’une seule écriture, sans `_SUCCESS`.
+With replacement, the files of the previous write stay visible until all the partitions are
+written. The commit then sets `_SUCCESS` aside, deletes these files, then shows the new ones. In between, the
+directory shows part of a single write, without `_SUCCESS`.
 
-`_SUCCESS` termine l’écriture. Chaque ligne nomme une écriture, la plus récente d’abord : `<id> <partitions> <extension>
-written`, ou `replaced` si une autre s’est terminée avant elle dans ce répertoire.
+`_SUCCESS` ends the write. Each line names a write, the most recent first: `<id> <partitions> <extension>
+written`, or `replaced` if another one finished before it in this directory.
 
-Il arrive avec ces connecteurs. Ce n’est pas une API pour les applications : le module JPMS `io.fginc.legio.dataset.files`
-n’exporte son paquet que vers eux.
+It comes with these connectors. It is not an API for applications: the JPMS module `io.fginc.legio.dataset.files`
+exports its package only to them.

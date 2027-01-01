@@ -1,58 +1,62 @@
-# Vérifier le contrat des services entre membres
+<!-- Keep in sync with README.fr.md. -->
 
-Ce projet non publié fournit un écho de test à travers la SPI publique du membre.
-Il ne dépend à la compilation que de `legio-core` et de son API transitive. Les membres
-de production n’ont aucune dépendance vers ce projet.
+# Check the contract of services between members
 
-## Essai à deux JVM
+[Français](README.fr.md)
 
-Depuis la racine du dépôt, avec le JDK 25, lancer
+This unpublished project provides a test echo through the public SPI of the member.
+At compile time, it depends only on `legio-core` and its transitive API. Production
+members have no dependency on this project.
+
+## Trial with two JVMs
+
+From the repository root, with JDK 25, run
 
 ```sh
 ./gradlew :legio-core:moduleSmoke :legio-service-test:moduleSmoke
 ```
 
-Le premier test utilise uniquement les JAR du cœur et de l’API. Il vérifie une écriture
-et une lecture de map, puis le refus de démarrer si l’écho est demandé sans fournisseur.
+The first test uses only the JARs of the core and of the API. It checks a map write
+and a map read, then the refusal to start if the echo is requested without a provider.
 
-Le [second test](src/smoke/ServiceSmoke.java) crée un cluster local isolé. Le membre
-de données active le fournisseur. La JVM légère qui l’appelle a uniquement les deux
-JAR de production. Elle découvre le service, lui envoie trois octets et vérifie leur
-retour à l’identique. Elle écrit ensuite dans une map que relit le membre de données.
-Le test échoue si la JVM appelante a chargé le module de test.
+The [second test](src/smoke/ServiceSmoke.java) creates an isolated local cluster. The data
+member turns on the provider. The lite JVM that calls it has only the two
+production JARs. It discovers the service, sends it three bytes and checks that they
+come back identical. It then writes to a map that the data member reads back.
+The test fails if the calling JVM has loaded the test module.
 
-## Utilisation dans le test
+## Use in the test
 
-Le fournisseur [Echo](src/main/java/io/fginc/legio/echo/Echo.java) implémente
+The [Echo](src/main/java/io/fginc/legio/echo/Echo.java) provider implements
 [`MemberService`](../legio-core/src/main/java/io/fginc/legio/spi/MemberService.java).
-Il est déclaré pour le chemin des classes dans `META-INF/services` et pour le chemin
-des modules dans `module-info.java`. Aucun paquet du fournisseur n’est exporté.
+It is declared for the classpath in `META-INF/services` and for the module
+path in `module-info.java`. No package of the provider is exported.
 
-Sur le membre qui exécutera l’écho, compléter la configuration du cluster.
+On the member that will run the echo, complete the cluster configuration.
 
 ```java
 var echo = new ServiceDirectory.Capability("test.echo", 1);
 builder.service(echo);
 ```
 
-Le membre appelant peut se limiter à l’interface
-[`ServiceDirectory`](../legio-core/src/main/java/io/fginc/legio/spi/ServiceDirectory.java).
-Une fois l’annonce reçue, il sélectionne une cible dans sa vue locale.
+The calling member needs only the
+[`ServiceDirectory`](../legio-core/src/main/java/io/fginc/legio/spi/ServiceDirectory.java) interface.
+Once it has received the announcement, it selects a target in its local view.
 
 ```java
 var echo = new ServiceDirectory.Capability("test.echo", 1);
 var services = node.serviceDirectory();
 var targets = services.targets(echo);
-if (targets.isEmpty()) throw new IllegalStateException("Écho indisponible");
+if (targets.isEmpty()) throw new IllegalStateException("Echo unavailable");
 byte[] reply = services.request(targets.getFirst(), "echo", new byte[] {0, 1, -1}).join();
 ```
 
-Une liste vide peut signaler une découverte encore incomplète. Le service peut aussi
-s’arrêter entre la sélection et l’appel. Une erreur `ServiceDirectory.Refused` indique
-que le gestionnaire n’a pas traité la demande. Une réponse perdue après envoi laisse
-le résultat inconnu. Le client ne réessaie jamais automatiquement.
+An empty list can mean that the discovery is still incomplete. The service can also
+stop between the selection and the call. A `ServiceDirectory.Refused` error means
+that the handler did not process the request. A reply lost after the send leaves
+the result unknown. The client never retries automatically.
 
-## Scénarios de panne
+## Failure scenarios
 
 ```sh
 ./gradlew :legio-service-test:check \
@@ -60,38 +64,38 @@ le résultat inconnu. Le client ne réessaie jamais automatiquement.
   :legio-core:simTest --tests '*SimulatedServiceTest' -Dlegio.sim.seeds=30
 ```
 
-Les [tests TCP](src/test/java/io/fginc/legio/echo/ServiceTest.java) couvrent notamment
-l’activation sélective, l’isolation des instances et la fermeture pendant un appel.
-La [simulation](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedServiceTest.java)
-redémarre le même membre, rejoue une annonce ancienne et vérifie le placement des maps.
+The [TCP tests](src/test/java/io/fginc/legio/echo/ServiceTest.java) cover, among other things,
+selective activation, the isolation of instances and a close during a call.
+The [simulation](../legio-core/src/test/java/io/fginc/legio/sim/SimulatedServiceTest.java)
+restarts the same member, replays an old announcement and checks the placement of the maps.
 
-## Vérifier séparément les moteurs Fichiers et Streaming
+## Check the Files and Streaming engines separately
 
 ```sh
 ./gradlew :legio-service-test:filesSmoke :legio-service-test:streamSmoke
 ```
 
-[Fichiers](src/smoke/FilesSmoke.java) et [Streaming](src/smoke/StreamSmoke.java)
-démarrent chacun dans une JVM avec leurs dépendances. Les deux membres de chaque essai
-appartiennent à des clusters distincts. Un seul active le service. Le premier essai
-relit un fichier via `legio:` et vérifie la fermeture du système de fichiers.
-Le second ajoute `legio-collections`, traite un fichier local et contrôle la sortie du flux dans un topic,
-sans fournisseur NIO Legio ni moteur Dataset.
+[Files](src/smoke/FilesSmoke.java) and [Streaming](src/smoke/StreamSmoke.java)
+each start in one JVM with their dependencies. The two members of each trial
+belong to different clusters. Only one turns on the service. The first trial
+rereads a file through `legio:` and checks that the file system is closed.
+The second adds `legio-collections`, processes a local file and checks the output of the stream in a topic,
+without a Legio NIO provider and without a Dataset engine.
 
-Pour réunir les deux moteurs, lancez `./gradlew :legio-service-test:interopSmoke`.
-[Cet essai](src/smoke/EngineInterop.java) démarre trois membres dans une JVM avec
-trois votants CP. A et B stockent les blocs. Seul C, membre léger, exécute le flux
-avec checkpoints. Il lit un fichier via `legio:` et écrit dans un autre répertoire
-du même cluster. Le test vérifie que chaque ligne apparaît une seule fois.
+To bring the two engines together, run `./gradlew :legio-service-test:interopSmoke`.
+[This trial](src/smoke/EngineInterop.java) starts three members in one JVM with
+three CP voters. A and B store the blocks. Only C, a lite member, runs the stream
+with checkpoints. It reads a file through `legio:` and writes to another directory
+of the same cluster. The test checks that each line appears only once.
 
-## Soumission sans moteur local
+## Submission without a local engine
 
 ```sh
 ./gradlew :legio-service-test:submissionSmoke
 ```
 
-[L’essai](src/smoke/SubmissionSmoke.java) utilise deux JVM et deux chemins de
-modules. Le demandeur dispose uniquement de `io.fginc.legio.api`, `io.fginc.legio`,
-`io.fginc.legio.collections`, `io.fginc.legio.dataset.client` et `io.fginc.legio.stream.client`. Il vérifie le comptage
-suivi d’une map, une collecte ordonnée et la lecture d’un fichier `legio:`
-vers un topic. Seule la JVM légère possède les moteurs et le fournisseur NIO.
+[The trial](src/smoke/SubmissionSmoke.java) uses two JVMs and two module
+paths. The requester has only `io.fginc.legio.api`, `io.fginc.legio`,
+`io.fginc.legio.collections`, `io.fginc.legio.dataset.client` and `io.fginc.legio.stream.client`. It checks the tracked
+count of a map, an ordered collect and the read of a `legio:` file
+into a topic. Only the lite JVM has the engines and the NIO provider.
