@@ -1,7 +1,6 @@
 package io.fginc.legio.stream;
 
 import io.fginc.legio.spi.ServiceScheduler;
-import java.io.InterruptedIOException;
 import java.io.OutputStream;
 import java.time.Duration;
 import java.util.ArrayDeque;
@@ -16,15 +15,15 @@ import java.util.function.BooleanSupplier;
 
 /**
  * The snapshot of one subtask, cut in pieces of {@value #CHUNK} bytes stored while the next ones are
- * written, {@value #WRITERS} at a time on tasks of the scheduler: the snapshot is never whole in
- * memory in one array, and can be of any size. A writer ahead of the store by {@link #WAITING} pieces
+ * written, {@value #WRITERS} at a time on tasks of the scheduler: the snapshot is never in one
+ * array, and can be of any size. A writer ahead of the store by {@link #WAITING} pieces
  * waits for it: a smaller snapshot only costs the time to serialize it.
  *
  * <p>The first byte of a piece says whether it is the last one. Only {@link #acknowledge} writes the
  * last one, so a snapshot left in the middle is told apart from a whole one.
  *
- * <p>One thread writes. Once a piece cannot be stored, or the subtask has stopped, the rest is
- * dropped without an error and the snapshot is never acknowledged.
+ * <p>One thread writes. Once a piece cannot be stored, or the subtask has stopped or is
+ * interrupted, the rest is dropped without an error and the snapshot is never acknowledged.
  */
 public final class SnapshotWriter extends OutputStream {
 
@@ -97,13 +96,13 @@ public final class SnapshotWriter extends OutputStream {
     }
 
     @Override
-    public void write(int b) throws InterruptedIOException {
+    public void write(int b) {
         room(1);
         piece[size++] = (byte) b;
     }
 
     @Override
-    public void write(byte[] b, int offset, int length) throws InterruptedIOException {
+    public void write(byte[] b, int offset, int length) {
         Objects.checkFromIndexSize(offset, length, b.length);
         while (length > 0) {
             int n = Math.min(length, room(length));
@@ -115,7 +114,7 @@ public final class SnapshotWriter extends OutputStream {
     }
 
     /** Nothing follows: the snapshot counts once its last piece is stored. Called once, without which it never does. */
-    public CompletableFuture<Integer> acknowledge() throws InterruptedIOException {
+    public CompletableFuture<Integer> acknowledge() {
         piece[0] = LAST;
         submit(Arrays.copyOf(piece, size));
         piece = null;
@@ -123,7 +122,7 @@ public final class SnapshotWriter extends OutputStream {
     }
 
     /** Makes place in the piece for some of {@code wanted} bytes; returns how many fit, at least one. */
-    private int room(int wanted) throws InterruptedIOException {
+    private int room(int wanted) {
         if (size == CHUNK + 1) {
             submit(piece);
             piece = new byte[CHUNK + 1];
@@ -136,7 +135,7 @@ public final class SnapshotWriter extends OutputStream {
     }
 
     /** Hands a piece to the store, once few enough wait for it. */
-    private void submit(byte[] full) throws InterruptedIOException {
+    private void submit(byte[] full) {
         while (true) {
             if (!open.getAsBoolean()) {
                 drop(new CancellationException("The subtask has stopped"));
@@ -164,7 +163,7 @@ public final class SnapshotWriter extends OutputStream {
                 // look again
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new InterruptedIOException("Interrupted while writing a snapshot");
+                drop(new CancellationException("The subtask is interrupted"));
             }
         }
         scheduler.execute("stream-checkpoint-write", this::storeWaiting);

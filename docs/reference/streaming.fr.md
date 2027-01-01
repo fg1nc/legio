@@ -142,7 +142,7 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // attend le premier
   celui en cours), soit environ `2 × (1 + backups) ×` l'état total du job. Un intervalle court rend
   les écritures des sinks visibles plus tôt, au prix d'une écriture de tout l'état à chaque fois.
   L'état d'une sous-tâche est sérialisé sur son propre fil au passage de la barrière, et ses
-  morceaux sont écrits pendant ce temps : l'état n'est jamais copié en entier en mémoire et n'a pas de
+  morceaux sont écrits pendant ce temps : l'état ne passe jamais par un seul tableau et n'a pas de
   taille maximale. La sous-tâche s'arrête le temps de le sérialiser (de l'ordre de la seconde par Go).
   Les morceaux que la map n'a pas encore pris attendent en mémoire, jusqu’à un huitième du tas par
   sous-tâche (64 Mio au moins) ; au-delà, la sous-tâche attend aussi la map. Un morceau impossible à écrire, ou un membre qui meurt

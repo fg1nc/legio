@@ -141,7 +141,7 @@ job.awaitCheckpoint(1, Duration.ofSeconds(30));             // waits for the fir
   the one in progress), that is about `2 × (1 + backups) ×` the total state of the job. A short interval makes
   the writes of the sinks visible sooner, at the price of writing the whole state each time.
   The state of a subtask is serialized on its own thread when the barrier passes, and its chunks
-  are written meanwhile: the state is never copied whole in memory and has no maximum size. The
+  are written meanwhile: the state never goes in one array and has no maximum size. The
   subtask stops for the time it takes to serialize it (on the order of a second per GB). Chunks
   that the map has not taken yet wait in memory, up to an eighth of the heap per subtask (64 MiB
   at least); beyond, the subtask also waits for the map. A chunk that cannot be written, or a member that dies meanwhile, leaves the

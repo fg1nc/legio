@@ -5,7 +5,6 @@ import io.fginc.legio.api.LegioException;
 import io.fginc.legio.stream.Events.Event;
 import io.fginc.legio.stream.api.StreamRuntime;
 import io.fginc.legio.stream.api.SubtaskId;
-import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -535,7 +534,7 @@ final class Subtask {
         return state;
     }
 
-    private void acknowledge(long checkpoint, SnapshotWriter state) throws IOException {
+    private void acknowledge(long checkpoint, SnapshotWriter state) {
         acknowledged.add(checkpoint);
         lastAcknowledged = Math.max(lastAcknowledged, checkpoint);
         state.acknowledge();

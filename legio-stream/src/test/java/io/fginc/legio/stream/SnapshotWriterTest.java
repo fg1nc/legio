@@ -186,6 +186,20 @@ class SnapshotWriterTest {
     }
 
     @Test
+    void anInterruptedSubtaskDropsItsSnapshotAndStaysInterrupted() throws Exception {
+        CountDownLatch never = new CountDownLatch(1);
+        SnapshotWriter writer =
+                new SnapshotWriter(new Threads(), (index, piece) -> awaitLatch(never), () -> true, MOST);
+        Thread.currentThread().interrupt();
+        for (int i = 0; i < MOST * 3; i++) {
+            writer.write(new byte[CHUNK]);
+        }
+        assertTrue(Thread.interrupted());
+        assertTrue(writer.acknowledge().isCompletedExceptionally());
+        never.countDown();
+    }
+
+    @Test
     void aMissingPieceIsNotTheEnd() throws IOException {
         SnapshotWriter writer = new SnapshotWriter(new Inline(), stored::put, () -> true);
         writer.write(new byte[3 * CHUNK]);
