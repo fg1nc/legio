@@ -662,7 +662,10 @@ public final class LegioMap<K, V> extends AbstractMap<K, V> implements Concurren
         return size() == 0;
     }
 
-    /// Removes every entry from the members' memory. With an external store ([MapConfig.Builder#store]),
+    /// Removes every entry from the members' memory. A non-persistent map waits for the current
+    /// copies of each partition to confirm the removal. They reject older copies for
+    /// [LegioConfig#tombstoneTtl()]. A concurrent write may stay.
+    /// With an external store ([MapConfig.Builder#store]),
     /// the store keeps its entries, writes still queued for it (write-behind) are stored, and a later miss
     /// loads the key again: clear empties the cache.
     @Override

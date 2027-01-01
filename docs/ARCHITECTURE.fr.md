@@ -1162,7 +1162,16 @@ répète sans risque : un membre qui ne répond pas voit simplement ses partitio
 Un curseur ancien ou celui d’une autre map est refusé. Il faut reprendre à la première page.
 La map fournit aussi ses vues `entrySet`, `keySet`, `values`, dont l'itérateur lit des pages croissantes (100, puis ×4
 jusqu'à 10 000). `entries(map)`, qui rend toute la map, passe par les requêtes (`QueryRequest`) ; `Scan`
-ne sert plus qu'à `size` et `clear`.
+sert à `size` et au vidage des maps persistantes et réservées.
+
+**Vidage d’une map applicative non persistante.** Chaque primaire traite la demande `Destroy`
+existante et réplique une marque de suppression par partition dans `Floors.MAP`, même si la
+partition est vide. L’appel attend la confirmation des copies actuelles. Il conserve les compteurs
+de la map. Tant que la marque existe, une sauvegarde tardive, un transfert, une récupération ou
+une réparation ne peut rétablir une entrée de même date ou plus ancienne. L’écriture suivante
+prend une date ultérieure. Le store parcourt les versions par pages de 1 000, sans charger
+les valeurs. Une copie sans écriture plus récente retire la map en bloc. Une copie ayant reçu des
+écritures plus récentes ne retire que les anciennes clés.
 
 **Ordre des clés.** Un store ne range pas ses clés : trouver les suivantes demanderait de parcourir toute
 la map à chaque page. La première lecture d'une map dans une partition range donc ses clés vivantes
@@ -1702,7 +1711,7 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   une marque de suppression plus récente qu'elle (journalisée, purgée après `tombstoneTtl` comme
   celles de `remove`) au lieu de `DropMap` : un membre absent pendant le `clear()` qui revient
   dans le délai garde ses copies, et seules des marques empêchent leurs entrées de revenir. Coût :
-  un enregistrement par entrée. Les autres maps gardent `removeMap`.
+  un enregistrement par entrée. Quand le journal est actif, il enregistre aussi les marques par partition des maps non persistantes.
 - **Partition abandonnée** (`clear` après migration) : le dossier est renommé `<p>.dropped`, la
   racine synchronisée, puis supprimé ; un dossier `.dropped` trouvé au démarrage est supprimé.
 - **Relecture.** Pour chaque partition : l'instantané le plus récent lisible dont les journaux

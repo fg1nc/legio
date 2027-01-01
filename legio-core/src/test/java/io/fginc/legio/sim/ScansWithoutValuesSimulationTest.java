@@ -25,7 +25,7 @@ class ScansWithoutValuesSimulationTest {
     private static final int ENTRIES = 200;
 
     @Test
-    void sizeLocalKeysEvictAllAndPersistentClearScanNoValue() {
+    void sizeLocalKeysEvictAllAndClearScanNoValue() {
         AtomicLong scanned = new AtomicLong();
         Seeds.check(
                 b -> b.nodes(c -> c.partitionCount(8)
@@ -39,9 +39,11 @@ class ScansWithoutValuesSimulationTest {
                     SimulatedClusterTest.awaitRedundancy(sim, a, Redundancy.SAFE);
                     var expiring = a.<Integer, String>map("expiring");
                     var kept = a.<Integer, String>map("kept");
+                    var memory = a.<Integer, String>map("memory");
                     for (int k = 0; k < ENTRIES; k++) {
                         expiring.set(k, "value-" + k, Duration.ofHours(1));
                         kept.set(k, "value-" + k);
+                        memory.set(k, "value-" + k);
                     }
                     for (int k = 0; k < 10; k++) expiring.set(ENTRIES + k, "short", Duration.ofMillis(500));
                     sim.runFor(Duration.ofMillis(501)); // judged expired by the scan, purged or not
@@ -54,6 +56,8 @@ class ScansWithoutValuesSimulationTest {
                     assertEquals(ENTRIES, local.size());
                     expiring.evictAll();
                     assertEquals(0, expiring.size());
+                    memory.clear();
+                    assertTrue(memory.isEmpty());
                     kept.clear();
                     assertTrue(kept.isEmpty());
                     assertEquals(0, scanned.get(), "value bytes given by the scans");

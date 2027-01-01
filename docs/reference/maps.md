@@ -180,6 +180,11 @@ failures: a frozen backup receives the write later.
 All members must share the same replication configuration and support
 the requested levels.
 
+On a non-persistent map, `clear()` waits for all current copies of each partition to confirm
+the removal. For `tombstoneTtl` (10 minutes by default), these copies reject older entries
+still in transit. A concurrent write may remain. If the operation times out, some partitions
+may already be empty. An external store can still reload its values.
+
 | Level | Responses required, primary included | For two backups |
 |---|---|---|
 | `ONE` | Primary alone, asynchronous replication | 1 |

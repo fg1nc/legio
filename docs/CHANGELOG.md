@@ -104,6 +104,8 @@
 
 ### Fixes
 
+- **`clear()` on a non-persistent map.** A delayed backup could bring an entry back after the
+  map was cleared. Each partition now keeps a removal marker for `tombstoneTtl`.
 - **`putAll` on a persistent map.** With `persistenceSync=always`, `putAll` waited for the disk and the copies for
   each entry. It now waits for them once per partition and per send. With a consistency level, a `putAll`
   of more than 5 seconds no longer slows down along the way. A workflow in which two steps read the same output is no

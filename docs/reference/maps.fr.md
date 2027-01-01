@@ -182,6 +182,11 @@ de sauvegarde : une sauvegarde figée reçoit l'écriture plus tard.
 Tous les membres doivent partager la même configuration de réplication et prendre en
 charge les niveaux demandés.
 
+Sur une map non persistante, `clear()` attend que toutes les copies actuelles de chaque partition
+confirment le vidage. Pendant `tombstoneTtl` (10 minutes par défaut), ces copies refusent les
+anciennes entrées encore en transit. Une écriture concurrente peut rester. Si le délai expire,
+certaines partitions peuvent déjà être vides. Un stockage externe peut toujours recharger ses valeurs.
+
 | Niveau | Réponses nécessaires, primaire inclus | Pour deux sauvegardes |
 |---|---|---|
 | `ONE` | Primaire seul, réplication asynchrone | 1 |

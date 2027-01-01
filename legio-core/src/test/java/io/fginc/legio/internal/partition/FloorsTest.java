@@ -67,6 +67,15 @@ class FloorsTest {
     }
 
     @Test
+    void aLateFloorRemovesSeveralPagesButKeepsTheNewerKeys() {
+        for (int i = 0; i < 5_000; i++) store.put(0, MAP, b("k" + i), value(i % 3 == 0 ? 30 : 10, "a"));
+        assertTrue(raise(MAP, "", 20));
+        for (int i = 0; i < 5_000; i++) {
+            assertEquals(i % 3 == 0, store.get(0, MAP, b("k" + i)) != null, "k" + i);
+        }
+    }
+
+    @Test
     void aDestroyedMapWithNothingLaterLeavesTheStore() {
         store.put(0, MAP, b("old"), value(10, "a"));
         raise(MAP, "", 20);
