@@ -111,7 +111,9 @@ import java.util.function.Supplier;
  * either the grant, with its interrupt flag set, or the interruption, and then the grant is given
  * back. The member counts
  * what it holds when the grant arrives, before the caller wakes, and stops counting it only when
- * it is released or cancelled, so it never closes as idle a session that still holds something.
+ * it is released or cancelled, so it never closes as idle a session that still holds something, nor one
+ * that a command was just sent in. A grant that comes once this member knows that its session is over is
+ * given to nobody, and asked for again in the next session.
  *
  * <p><b>Who holds a lock here.</b> {@link #fence} and {@link #holdCount} answer for one thread. What
  * the member remembers of its own grants decides alone when it says no: a grant on its way back
@@ -262,9 +264,8 @@ public final class CpStructures {
             }
         }
         byte[] answer = awaitUninterruptibly(
-                call(UNLOCK, out -> out.writeString(name).writeLong(thread), 0, Renew.NEVER, opDeadline()));
+                call(UNLOCK, out -> out.writeString(name).writeLong(thread), -1, Renew.NEVER, opDeadline()));
         if (answer[0] == OK) {
-            changeHeld(-1);
             synchronized (this) {
                 holds.computeIfPresent(
                         holder, (h, hold) -> hold.count() == 1 ? null : new Hold(hold.fence(), hold.count() - 1));
@@ -366,10 +367,13 @@ public final class CpStructures {
      *     expired and its permits went back to the semaphore
      */
     public void release(String name, int permits) {
-        byte[] answer = awaitUninterruptibly(
-                call(SEMAPHORE_RELEASE, out -> out.writeString(name).writeInt(permits), 0, Renew.NEVER, opDeadline()));
+        byte[] answer = awaitUninterruptibly(call(
+                SEMAPHORE_RELEASE,
+                out -> out.writeString(name).writeInt(permits),
+                -permits,
+                Renew.NEVER,
+                opDeadline()));
         if (answer[0] == OK) {
-            changeHeld(-permits);
             return;
         }
         throw new IllegalStateException("This member holds fewer than " + permits + " permits of " + name
@@ -755,7 +759,8 @@ public final class CpStructures {
      * expired, does as {@code renew} says. A command that takes a lock or permits counts {@code
      * grants} as held when the group grants it, or as many as its answer says for a {@code
      * SEMAPHORE_DRAIN}; if the outcome stays unknown (no answer before the deadline), the command is
-     * cancelled. {@code grants} is 0 for a command that takes nothing.
+     * cancelled. {@code grants} is 0 for a command that takes nothing, below 0 for one that gives back as
+     * many. What a command takes or gives back counts in the session it was sent in, and only there.
      */
     private CompletableFuture<byte[]> call(byte type, Consumer<Out> fields, int grants, Renew renew, long deadline) {
         CompletableFuture<byte[]> result = new CompletableFuture<>();
@@ -801,15 +806,13 @@ public final class CpStructures {
                                         cause));
                 return;
             }
-            long sequence;
-            long floor;
-            synchronized (this) {
-                sequence = nextSequence++;
-                outstanding.add(sequence);
-                floor = outstanding.first();
-                lastUse = clock.millis();
+            Slot slot = begin(open);
+            if (slot == null) {
+                renewed(type, fields, grants, renew, false, deadline, result, onQueued);
+                return;
             }
-            Out out = sessionCommand(type, open.id(), open.secret(), sequence, floor);
+            long sequence = slot.sequence();
+            Out out = sessionCommand(type, open.id(), open.secret(), sequence, slot.floor());
             fields.accept(out);
             AtomicBoolean uncertain = new AtomicBoolean();
             submit(out.toBytes(), deadline, uncertain).whenComplete((answer, error) -> {
@@ -817,12 +820,15 @@ public final class CpStructures {
                         ? 0
                         : type == SEMAPHORE_DRAIN ? drained(answer) : grants;
                 boolean queued = error == null && answer[0] == QUEUED && onQueued != null;
+                boolean over;
                 synchronized (this) {
-                    if ((error == null && !queued && taken == 0) || grants == 0) {
+                    // a grant of a session known to be over is free already: nobody gets it
+                    over = taken > 0 && session != open.id();
+                    if ((error == null && !queued && taken == 0) || grants <= 0 || over) {
                         outstanding.remove(sequence);
                     }
-                    if (taken > 0 && session == open.id()) {
-                        held += taken;
+                    if (taken != 0 && session == open.id()) {
+                        held = Math.max(0, held + taken);
                         lastUse = clock.millis();
                     }
                 }
@@ -840,21 +846,9 @@ public final class CpStructures {
                                                     + " read the value before trying again",
                                             error)
                                     : error);
-                } else if (answer[0] == EXPIRED) {
+                } else if (answer[0] == EXPIRED || over) {
                     lost(open.id());
-                    if (renew == Renew.NEVER) {
-                        result.complete(answer);
-                    } else if (renew == Renew.IF_NOT_APPLIED && uncertain.get()) {
-                        result.completeExceptionally(new UnknownOutcomeException(
-                                "The CP session of this member expired while the command was retried: it may have been"
-                                        + " applied, once; read the value before trying again",
-                                null));
-                    } else if (clock.millis() < deadline) {
-                        attempt(type, fields, grants, renew, deadline, result, onQueued);
-                    } else {
-                        result.completeExceptionally(
-                                new LegioException("The CP session of this member expired before the command applied"));
-                    }
+                    renewed(type, fields, grants, renew, uncertain.get(), deadline, result, onQueued);
                 } else if (answer[0] == CpStructuresProtocol.STALE) {
                     result.completeExceptionally(new LegioException("CP command refused as already given up"));
                 } else if (queued) {
@@ -867,6 +861,51 @@ public final class CpStructures {
                 }
             });
         });
+    }
+
+    /** The place of a command in its session, and the oldest one still in progress. */
+    private record Slot(long sequence, long floor) {}
+
+    /**
+     * Counts a command in {@code open}, which the idle check then leaves open until the command is settled; null,
+     * with nothing counted, when this member no longer uses that session.
+     */
+    private synchronized Slot begin(Session open) {
+        if (session != open.id()) {
+            return null;
+        }
+        long sequence = nextSequence++;
+        outstanding.add(sequence);
+        lastUse = clock.millis();
+        return new Slot(sequence, outstanding.first());
+    }
+
+    /**
+     * The session of a command is over, and whatever the command took with it: does as {@code renew} says.
+     * {@code uncertain}: whether the command may have applied all the same.
+     */
+    private void renewed(
+            byte type,
+            Consumer<Out> fields,
+            int grants,
+            Renew renew,
+            boolean uncertain,
+            long deadline,
+            CompletableFuture<byte[]> result,
+            Queued onQueued) {
+        if (renew == Renew.NEVER) {
+            result.complete(CpStructuresProtocol.status(EXPIRED));
+        } else if (renew == Renew.IF_NOT_APPLIED && uncertain) {
+            result.completeExceptionally(new UnknownOutcomeException(
+                    "The CP session of this member expired while the command was retried: it may have been"
+                            + " applied, once; read the value before trying again",
+                    null));
+        } else if (clock.millis() < deadline) {
+            attempt(type, fields, grants, renew, deadline, result, onQueued);
+        } else {
+            result.completeExceptionally(
+                    new LegioException("The CP session of this member expired before the command applied"));
+        }
     }
 
     /**
@@ -1109,13 +1148,19 @@ public final class CpStructures {
                 if (!settled.compareAndSet(false, true)) {
                     return; // given up meanwhile: the cancel undoes the grant
                 }
+                boolean over;
                 synchronized (CpStructures.this) {
-                    if (session == open.id()) {
+                    over = session != open.id();
+                    if (over) {
+                        outstanding.remove(sequence);
+                    } else {
                         held += grants;
                         lastUse = clock.millis();
                     }
                 }
-                if (result.complete(answer)) {
+                if (over) {
+                    enqueue(type, fields, grants, waitDeadline, result); // freed with the session already
+                } else if (result.complete(answer)) {
                     settled(sequence);
                 } else {
                     cancel(open, sequence, type, fields, grants, true);
@@ -1249,11 +1294,6 @@ public final class CpStructures {
                     "The CP session {0} of this member expired: its locks and permits were released",
                     id);
         }
-    }
-
-    private synchronized void changeHeld(long delta) {
-        held = Math.max(0, held + delta);
-        lastUse = clock.millis();
     }
 
     private void submitQuietly(byte[] command) {
