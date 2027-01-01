@@ -83,7 +83,8 @@ class OpenApiContextsTest {
         var paths = OpenApi.object("paths").keySet();
         served.removeIf(context -> {
             String below = context.endsWith("/") ? context : context + "/";
-            return !context.equals("/") && paths.stream().anyMatch(path -> path.equals(context) || path.startsWith(below));
+            return !context.equals("/")
+                    && paths.stream().anyMatch(path -> path.equals(context) || path.startsWith(below));
         });
         assertEquals(new TreeSet<>(NOT_DESCRIBED), served, "describe it in clients/openapi.yaml, or leave it out here");
     }
