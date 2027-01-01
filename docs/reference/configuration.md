@@ -178,6 +178,8 @@ An application that embeds Legio keeps its own logging system: the core logs thr
 can be colored (`LEGIO_LOG_COLOR=auto` in a terminal without `NO_COLOR`). `legio-server`, the console and the demos connect it to slf4j through
 `slf4j-jdk-platform-logging`.
 
+The banner uses at least 114 columns. The first row pairs the edition with its version, and the second
+pairs the operating system with the Java runtime. Long paths wrap under the first value.
 At startup and with `legio-server --version`, the server banner shows the launcher path or, for a
 direct Java launch, the JAR or classes directory. The `memory` row reports free space in the Java heap,
 the allocated heap and its maximum. The `profiles` row distinguishes ordinary configuration (`default`)

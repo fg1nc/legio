@@ -68,6 +68,7 @@ public final class Banner implements ClusterInfo.Renderer {
         var fields = new LinkedHashMap<String, String>();
         fields.put("edition", LegioBanner.EDITION);
         fields.put("version", version);
+        fields.putAll(LegioBanner.environment());
         built.ifPresent(time -> fields.put("built", LegioBanner.builtAt(time)));
         fields.putAll(startupFields());
         fields.put("cluster", clusterName);

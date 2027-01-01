@@ -178,6 +178,8 @@ Une application qui embarque Legio garde son propre système de logs : le cœur 
 peut être colorée (`LEGIO_LOG_COLOR=auto` dans un terminal sans `NO_COLOR`). `legio-server`, la console et les démos le relient à slf4j par
 `slf4j-jdk-platform-logging`.
 
+La bannière occupe au moins 114 colonnes. La première ligne associe l’édition à sa version et la deuxième
+affiche le système d’exploitation et l’environnement Java. Les chemins longs se poursuivent sous la première valeur.
 Au démarrage de `legio-server` et avec `legio-server --version`, la bannière indique le chemin du
 lanceur ou, en exécution Java directe, celui du JAR ou des classes. La ligne `memory` donne la
 mémoire libre dans le tas Java, la taille allouée et le maximum. La ligne `profiles` distingue la

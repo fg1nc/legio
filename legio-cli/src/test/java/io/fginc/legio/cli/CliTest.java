@@ -429,8 +429,8 @@ class CliTest {
         String first = version.out().lines().findFirst().orElseThrow();
         assertTrue(first.matches("legio \\d+\\.\\d+\\.\\d+(-SNAPSHOT|-RC[1-9]\\d*)?"), version.out());
         assertTrue(version.out().contains("S P Q R"), version.out());
-        assertTrue(version.out().contains("\n|   built    20"), version.out());
-        assertTrue(version.out().contains("\n|   runtime  JVM, Java "), version.out());
+        assertTrue(version.out().contains("\n|   built      20"), version.out());
+        assertTrue(version.out().contains("-  runtime  JVM, Java "), version.out());
         assertFalse(version.out().contains("\u001b"), version.out());
     }
 

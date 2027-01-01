@@ -62,8 +62,8 @@ class CommunityProcessTest {
     void aClusterComputesReadsExportsAndRecoversOnItsOwn() throws Exception {
         try (var client = start("first")) {
             String output = Files.readString(log(0));
-            assertTrue(output.contains("   binary   "), output);
-            assertTrue(output.contains("   memory   "), output);
+            assertTrue(output.contains("   binary     "), output);
+            assertTrue(output.contains("   memory     "), output);
             assertTrue(output.contains("--multicast=false"), output);
             assertFalse(output.contains(TOKEN));
             orders.forEach(client.map("orders")::put);

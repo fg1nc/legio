@@ -27,9 +27,11 @@ class BannerTest {
     void plainBannerHasNoEscapeCode() {
         String banner = Banner.render("prod", SELF, "dev", java.util.Optional.empty(), false);
         assertFalse(banner.contains("\u001b"));
-        assertTrue(banner.contains("-+\n|   edition  Community "), banner);
-        assertTrue(banner.contains("\n|   cluster  prod "));
-        assertTrue(banner.contains("\n|   role     data member "));
+        assertTrue(banner.contains("-+\n|   edition    Community "), banner);
+        assertTrue(banner.contains("-  version  dev "), banner);
+        assertTrue(banner.contains("-  runtime  JVM, Java "), banner);
+        assertTrue(banner.contains("\n|   cluster    prod "));
+        assertTrue(banner.contains("\n|   role       data member "));
         assertTrue(banner.contains("_,|||||||,_"), banner);
         assertTrue(banner.contains("S P Q R"), banner);
         assertTrue(banner.contains("|_____||_____| \\____||___| \\___/ "), banner);
@@ -61,9 +63,9 @@ class BannerTest {
     @Test
     void theBuildLineIsThereOnlyWhenTheBuildTimeIsKnown() {
         String banner = Banner.render("prod", SELF, "dev", java.util.Optional.empty(), false);
-        assertFalse(banner.contains("\n|   built    "), banner);
+        assertFalse(banner.contains("\n|   built      "), banner);
         assertTrue(Banner.render("prod", SELF, "1.2", java.util.Optional.of(Instant.EPOCH), false)
-                .contains("\n|   built    "));
+                .contains("\n|   built      "));
     }
 
     @Test
