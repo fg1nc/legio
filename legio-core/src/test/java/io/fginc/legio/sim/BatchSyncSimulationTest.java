@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioConfig.PersistenceSync;
 import io.fginc.legio.LegioMap;
 import io.fginc.legio.Redundancy;
@@ -31,10 +32,12 @@ class BatchSyncSimulationTest {
     private static final int PARTITIONS = 13;
 
     private static UnaryOperator<Simulation.Builder> synced() {
-        return b -> b.nodes(c -> c.persistentMaps(MAP)
-                .persistenceSync(PersistenceSync.ALWAYS)
-                .persistenceLogBytes(4_096)
-                .partitionCount(PARTITIONS));
+        return synced(c -> c.persistenceLogBytes(4_096));
+    }
+
+    private static UnaryOperator<Simulation.Builder> synced(UnaryOperator<LegioConfig.Builder> more) {
+        return b -> b.nodes(c -> more.apply(
+                c.persistentMaps(MAP).persistenceSync(PersistenceSync.ALWAYS).partitionCount(PARTITIONS)));
     }
 
     private static List<SimNode> start(Simulation sim, int count) {
@@ -61,8 +64,7 @@ class BatchSyncSimulationTest {
         for (Consistency level : new Consistency[] {null, Consistency.QUORUM, Consistency.AVAILABLE}) {
             Seeds.check(
                     // No snapshot here: each one syncs files of its own.
-                    b -> synced().apply(b).nodes(c -> c.persistenceLogBytes(1 << 24)),
-                    sim -> {
+                    synced(c -> c.persistenceLogBytes(1 << 24)), sim -> {
                         List<SimNode> nodes = start(sim, 3);
                         LegioMap<String, Integer> map = map(nodes.getFirst(), level);
                         map.putAll(entries(1_000, 1)); // opens the journals
@@ -175,7 +177,7 @@ class BatchSyncSimulationTest {
     /** A sync that fails on the only copy covers a whole group: nothing of it is confirmed, nor comes back. */
     @Test
     void aFailedSyncConfirmsNothingOfItsGroup() {
-        Seeds.check(b -> synced().apply(b).nodes(c -> c.partitionCount(1).backupCount(0)), sim -> {
+        Seeds.check(synced(c -> c.partitionCount(1).backupCount(0)), sim -> {
             SimNode node = sim.start();
             LegioMap<String, Integer> map = node.map(MAP);
             map.putAll(entries(20, 1));
@@ -197,7 +199,7 @@ class BatchSyncSimulationTest {
     /** With a level, a group that a backup could not sync has too few copies; without one, it goes on. */
     @Test
     void aBackupThatCannotSyncConfirmsNoneOfTheGroup() {
-        Seeds.check(b -> synced().apply(b).nodes(c -> c.partitionCount(1)), sim -> {
+        Seeds.check(synced(c -> c.partitionCount(1)), sim -> {
             List<SimNode> nodes = start(sim, 2);
             boolean first = nodes.getFirst().node().partitions().isPrimary(0);
             SimNode primary = nodes.get(first ? 0 : 1);
