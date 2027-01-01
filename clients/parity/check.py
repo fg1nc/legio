@@ -109,6 +109,14 @@ def portable_reply(path):
         return fields(*values).decode()
 
     op = path.split("/")[-1]
+    if path.startswith("/portable/task/"):
+        job = nested("job", "JOB", None, "SUCCEEDED", "uuid", 1, 2, 2, 3, None)
+        replies = {"status": fields(job), "read": fields("été", None, 0), "take": fields(None, "report", 42)}
+        if op in replies:
+            return replies[op]
+        if op in ("cancel", "release"):
+            return fields("true")
+        op = "submit-detached"
     if path == "/portable/object/list":
         return fields("false") + b"\n" + fields("cp-map", "é\nà") + b"\n" + fields("queue", "")
     if path == "/portable/object/statistics":
@@ -204,7 +212,8 @@ class Fixture(BaseHTTPRequestHandler):
                 "map-entry-listener/1, map-put-if-absent-ttl/1, map-set-ttl/1, map-max-idle/1, map-remove-all-predicate/1, "
                 "map-execute-on-entries/1, later/2, topic-publish-all/1, "
                 "replicated-entry-listener/1, queue-item-listener/1, set-item-listener/1, "
-                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1, map-follow/1"
+                "map-evict/1, map-put-transient/1, map-flush/1, map-load-keys/1, map-follow/1, "
+                "durable-tasks/1"
             )
         elif self.path.startswith("/portable/"):
             content = portable_reply(self.path) + b"\n"
@@ -526,6 +535,10 @@ def cases(local):
     yield "compute.submitDetached", "id", task, ["b", "c"], ["operations"]
     yield "compute.submitDetached", "id", task, [], []
     yield "compute.submitDetached", "id", task, [], [], 300000
+    yield "compute.submitTask", "id", task
+    yield "compute.submitTask", "id", task, ["b", "c"], ["operations"], 300000
+    for op in ("taskStatus", "readResult", "takeResult", "cancelTask", "releaseResult"):
+        yield "compute." + op, "id"
     yield "compute.freezeCode", [local]
     yield "compute.freezeCode", [local, local]
     yield "compute.freezeMap", name, "positions/v1"
@@ -662,6 +675,34 @@ def render(value):
     return "null" if value is None else str(value)
 
 
+def described():
+    """Match the requests the OpenAPI describes, as method and path without its query."""
+    requests, path, listed = [], None, False
+    for line in Path("clients/openapi.yaml").read_text(encoding="utf-8").splitlines():
+        if line.startswith("components:"):
+            break
+        if found := re.fullmatch(r"  (/\S*):", line):
+            path, operations = found[1], []
+        elif found := re.fullmatch(r"    (get|put|post|delete):", line):
+            requests.append((found[1].upper(), path, operations))
+        elif path and "{operation}" in path:
+            # The operations of a family are the values of its only enumeration.
+            if found := re.search(r"\benum: \[([^\]]*)]", line):
+                operations += found[1].split(", ")
+            elif listed and (found := re.fullmatch(r" +- (\S+)", line)):
+                operations.append(found[1])
+            listed = line.strip() == "enum:" or listed and line.strip().startswith("- ")
+    patterns = []
+    for method, path, operations in requests:
+        known = "(" + "|".join(map(re.escape, operations)) + ")"
+        parts = [
+            known if part == "{operation}" else "[^/]+" if part.startswith("{") else re.escape(part)
+            for part in path.split("/")
+        ]
+        patterns.append(method + " " + "/".join(parts))
+    return re.compile("|".join(patterns))
+
+
 def run(server, local):
     local.write_bytes(b"\x00\xff\n")
     url = f"http://127.0.0.1:{server.server_port}"
@@ -705,7 +746,7 @@ def run(server, local):
             else:
                 types.append("String")
         if method in ("tryLock", "tryAcquire", "openSession") or (
-            method == "submitDetached" and len(args) == 5
+            method in ("submitDetached", "submitTask") and len(args) == 5
         ):
             types[-1] = "Duration"
         if kind == "cp" and method in ("set", "addAndGet", "getAndAdd", "compareAndSet"):
@@ -952,6 +993,9 @@ def run(server, local):
         if java != python:
             raise AssertionError((java, python))
     assert output.read_bytes() == local.read_bytes()
+    sent = {method + " " + path.partition("?")[0] for method, path, *_ in calls}
+    if missing := [request for request in sorted(sent) if not described().fullmatch(request)]:
+        raise AssertionError("Missing in clients/openapi.yaml:\n" + "\n".join(missing))
     print(f"{len(lines)} cases, {len(calls)} matching HTTP requests")
 
 

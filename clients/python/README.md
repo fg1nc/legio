@@ -396,6 +396,12 @@ de 24 h à compter du succès. `cancel` conserve l’identifiant. `remove_job` l
 et retire également les services ou tâches périodiques. Voir les
 [garanties et limites communes](../../legio-api/README.md#calcul-détaché).
 
+Les [tâches durables](../../docs/reference/compute.fr.md#tâches-durables) utilisent leurs propres
+méthodes : `submit_task`, `task_status`, `read_result`, `cancel_task`, `release_result` et
+`take_result`. Si `TaskUnknown` est levée, une annulation, une libération ou un retrait a pu
+aboutir : lire `task_status` avant de recommencer. Un serveur sans `DURABLE_TASKS` lève
+`UnsupportedCapability`.
+
 ### Planifier une tâche
 
 ```python

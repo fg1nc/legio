@@ -405,6 +405,8 @@ class ServerTest(unittest.TestCase):
             self.assertEqual(1, client.compute().count("prices", "DISTINCT").count)
             self.assertEqual([], client.compute().applications())
             self.assertIsNone(client.compute().job("unknown"))
+            self.assertIsNone(client.compute().task_status("unknown"))
+            self.assertFalse(client.compute().cancel_task("unknown"))
 
     def _cluster(self):
         consumer = Path(os.environ["NUNTIUS_CONSUMER"])

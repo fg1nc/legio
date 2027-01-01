@@ -382,6 +382,8 @@ if (status != null && status.state().equals("SUCCEEDED")) {
   Dans un cluster connecté, un seul consommateur peut l’obtenir ainsi. **Si la réponse se perd, la
   valeur peut être définitivement perdue.** Vérifiez l’état avant toute reprise. Pour un résultat
   important, préférez la séquence de lecture, sauvegarde puis libération de l’exemple.
+- Le client Python a les mêmes six opérations sur `compute()`, de `submit_task` à `release_result`. Une
+  réponse perdue lève `SubmissionUnknown` ou `TaskUnknown`.
 - Avec Nuntius, les six opérations exigent la capacité `durable-tasks/1` et un jeton opérateur.
   Le serveur applique les droits du membre qui répond. Les lecteurs peuvent suivre et lire.
   Le soumetteur et les contrôleurs peuvent aussi annuler, libérer et retirer le résultat.

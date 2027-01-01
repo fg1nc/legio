@@ -158,6 +158,8 @@ class Reference {
         methods.remove("compute.on(Legio)");
         collect(methods,"compute",io.fginc.legio.operations.StreamingOperations.class,null);
         methods.remove("compute.on(Legio)");
+        collect(methods,"compute",io.fginc.legio.operations.DurableTasks.class,null);
+        methods.remove("compute.on(Legio)");
         // Service lookup is local. Verify each binding against the portable client.
         methods.remove("client.service(Class)");
         collect(methods,"reference",LegioReference.class,null);
@@ -211,7 +213,11 @@ class Reference {
             io.fginc.legio.operations.DurableSubmissions.on(anonymous);
             io.fginc.legio.operations.BatchOperations.on(anonymous);
             io.fginc.legio.operations.StreamingOperations.on(anonymous);
+            io.fginc.legio.operations.DurableTasks.on(anonymous);
             io.fginc.legio.operations.FileAccess.on(anonymous);
+            // No interface returns these contracts: find them on the object that implements them.
+            for (var contract : anonymous.compute().getClass().getInterfaces())
+                if (!resources.contains(contract)) throw new AssertionError("Register parity cases for " + contract.getName());
             if (!anonymous.map("cities").name().equals("cities")) throw new AssertionError();
         }
         var input = new BufferedReader(new InputStreamReader(System.in, UTF_8));

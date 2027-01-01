@@ -309,7 +309,7 @@ paths:
         $ref: '#/components/requestBodies/Value'
       responses:
         '200':
-          $ref: '#/components/responses/Previous'
+          $ref: '#/components/responses/PreviousLine'
         '201':
           description: Nouvelle entrée, sans valeur précédente.
         default:
@@ -1076,6 +1076,58 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /map-ops/{name}/size:
+    get:
+      summary: Nombre d’entrées de la map partitionnée
+      description: Compte les entrées de tout le cluster, sans verrou.
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {$ref: '#/components/responses/Count'}
+        default: {$ref: '#/components/responses/Failure'}
+  /map-ops/{name}/contains/{key}:
+    get:
+      summary: Chercher une clé dans la map partitionnée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}, {$ref: '#/components/parameters/Threshold'}]
+      responses:
+        '200': {$ref: '#/components/responses/Present'}
+        default: {$ref: '#/components/responses/Failure'}
+  /map-ops/{name}/clear:
+    delete:
+      summary: Vider la map partitionnée (opérateur)
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {description: 'Opération terminée, réponse vide.'}
+        default: {$ref: '#/components/responses/Failure'}
+  /map-ops/{name}/query:
+    get:
+      summary: Interroger les entrées d’une map (read ou rw)
+      description: |
+        Une page de lignes. Si une autre suit, l’en-tête Legio-Next-Cursor donne le curseur à
+        renvoyer avec la même requête. where est un prédicat sur la clé (__key), la valeur (this)
+        ou ses champs, et * ou son absence garde toutes les entrées. select liste les colonnes,
+        séparées par des virgules.
+      parameters:
+        - {$ref: '#/components/parameters/MapName'}
+        - {name: where, in: query, schema: {type: string}, example: "this = 'Paris'"}
+        - {name: select, in: query, schema: {type: string}}
+        - {name: aggregate, in: query, description: "count, ou un calcul sur un champ, comme sum:price (sum, avg, min, max).", schema: {type: string}}
+        - {name: group, in: query, description: Champ qui regroupe les lignes du calcul., schema: {type: string}}
+        - {name: cursor, in: query, schema: {type: string}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 10000, default: 1000}}
+        - {name: format, in: query, schema: {type: string, enum: [json, text]}}
+      responses:
+        '200':
+          description: Lignes de la page.
+          headers:
+            Legio-Next-Cursor:
+              description: Curseur de la page suivante, absent à la dernière.
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {}
+            text/plain:
+              schema: {type: string}
+        default: {$ref: '#/components/responses/Failure'}
   /map-ops/{name}/keys:
     get:
       summary: Clés filtrées de la map partitionnée
@@ -1090,6 +1142,55 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /replicated/{name}/entries/{key}:
+    parameters:
+      - $ref: '#/components/parameters/MapName'
+      - $ref: '#/components/parameters/MapKey'
+    get:
+      summary: Lire une valeur dans la copie de ce membre (read ou rw)
+      responses:
+        '200': {$ref: '#/components/responses/ValueLine'}
+        '404': {description: 'Clé absente, réponse vide.'}
+        '409': {$ref: '#/components/responses/NotText'}
+        default: {$ref: '#/components/responses/Failure'}
+    put:
+      summary: Créer ou remplacer une valeur, propagée ensuite aux autres membres (rw)
+      requestBody:
+        $ref: '#/components/requestBodies/Value'
+      responses:
+        '200': {$ref: '#/components/responses/PreviousLine'}
+        '201': {description: 'Nouvelle entrée, sans valeur précédente.'}
+        '409': {$ref: '#/components/responses/NotText'}
+        default: {$ref: '#/components/responses/Failure'}
+    delete:
+      summary: Supprimer une entrée, chez les autres membres ensuite (rw)
+      responses:
+        '200': {$ref: '#/components/responses/PreviousLine'}
+        '404': {description: 'Clé absente, réponse vide.'}
+        '409': {$ref: '#/components/responses/NotText'}
+        default: {$ref: '#/components/responses/Failure'}
+  /replicated/{name}/size:
+    get:
+      summary: Nombre d’entrées de la map répliquée
+      description: Compte les entrées de la copie de ce membre.
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {$ref: '#/components/responses/Count'}
+        default: {$ref: '#/components/responses/Failure'}
+  /replicated/{name}/contains/{key}:
+    get:
+      summary: Chercher une clé dans la map répliquée
+      parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/MapKey'}]
+      responses:
+        '200': {$ref: '#/components/responses/Present'}
+        default: {$ref: '#/components/responses/Failure'}
+  /replicated/{name}/clear:
+    delete:
+      summary: Vider la map répliquée (opérateur)
+      parameters: [{$ref: '#/components/parameters/MapName'}]
+      responses:
+        '200': {description: 'Opération terminée, réponse vide.'}
+        default: {$ref: '#/components/responses/Failure'}
   /replicated/{name}/keys:
     get:
       summary: Clés filtrées de la map répliquée
@@ -1103,6 +1204,22 @@ paths:
       parameters: [{$ref: '#/components/parameters/MapName'}, {$ref: '#/components/parameters/InspectionFormat'}, {$ref: '#/components/parameters/Filter'}, {$ref: '#/components/parameters/Offset'}, {$ref: '#/components/parameters/PageLimit'}]
       responses:
         '200': {$ref: '#/components/responses/Service'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
+  /compute/status:
+    get:
+      summary: État d’un travail, d’une planification ou d’un service (opérateur)
+      parameters:
+        - {name: id, in: query, required: true, schema: {type: string}}
+        - {name: format, in: query, schema: {type: string, enum: [json, text]}}
+      responses:
+        '200':
+          description: État du travail, avec ses essais, ses étapes et sa dernière erreur.
+          content:
+            application/json:
+              schema: {}
+            text/plain:
+              schema: {type: string}
+        '400': {description: Identifiant absent de la requête ou inconnu.}
         default: {$ref: '#/components/responses/ServiceFailure'}
   /compute/deploy:
     post:
@@ -1120,6 +1237,25 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /health/ready:
+    get:
+      summary: Savoir si le membre sert les requêtes, et ce qu’il sait faire
+      description: Sans jeton. Le corps vaut READY, JOINING ou MAINTENANCE.
+      security: [{}]
+      responses:
+        '200':
+          description: Le membre a rejoint son cluster.
+          headers:
+            X-Legio-Protocol:
+              description: Version du protocole des services.
+              schema: {type: string}
+            X-Legio-Capabilities:
+              description: Opérations facultatives de ce serveur, séparées par des virgules, comme durable-tasks/1.
+              schema: {type: string}
+          content:
+            text/plain:
+              schema: {type: string}
+        '503': {description: 'Le membre rejoint son cluster ou est en maintenance. Mêmes en-têtes.'}
   /info:
     get:
       summary: Rapport du cluster
@@ -1341,6 +1477,11 @@ paths:
         - {name: format, in: query, schema: {type: string, enum: [fields, json, text]}}
         - {$ref: '#/components/parameters/Process'}
         - {$ref: '#/components/parameters/MaintenanceAction'}
+        - name: heap
+          in: query
+          description: Avec value=restart seulement, mémoire Java du serveur relancé, en Mio (m) ou en Gio (g). Refusé par 409 si ce serveur ne peut pas l’appliquer.
+          schema: {type: string, pattern: '^[1-9][0-9]{0,6}[mg]$'}
+          example: 8g
       responses:
         '200': {$ref: '#/components/responses/Service'}
         default: {$ref: '#/components/responses/ServiceFailure'}
@@ -1736,6 +1877,51 @@ paths:
               schema: {type: string}
         '413': {description: Corps dépassant 4 Mio}
         default: {$ref: '#/components/responses/ServiceFailure'}
+  /portable/task/{operation}:
+    post:
+      summary: Soumettre une tâche durable et retrouver son résultat avec le jeton opérateur
+      description: |
+        Capacité durable-tasks/1. Corps au format fields sans LF final. Le suffixe ?
+        indique une valeur nullable, codée ~. Les identifiants sont ceux de
+        /portable/compute, dont les structures Task, Receipt, Job et JobResult sont reprises.
+
+        - submit(String id, Task task, List<String> readers, List<String> controllers, Duration retention) → Receipt
+        - status(String id) → Job?, absent pour un identifiant inconnu ou libéré
+        - read(String id) → JobResult, le résultat reste en place
+        - take(String id) → JobResult, seul l’appel qui retire le résultat le reçoit
+        - cancel(String id) → boolean, l’identifiant reste pris
+        - release(String id) → boolean, oublie une tâche finie et libère son identifiant
+
+        Choisir un identifiant neuf et ne jamais le réutiliser. La conservation va de 1 à
+        2592000000 millisecondes à partir du succès. readers et controllers nomment des membres.
+        Aucune opération n’attend la fin de la tâche.
+
+        Après un 504 ou une réponse perdue : répéter submit à l’identique, le reçu d’origine
+        revient avec created=false. Pour take, cancel et release, lire status avant de décider.
+        Un résultat demandé par take peut alors être perdu : préférer read, puis release.
+      security: [{bearer: []}]
+      parameters:
+        - name: operation
+          in: path
+          required: true
+          schema: {type: string, enum: [submit, status, read, take, cancel, release]}
+      requestBody:
+        content:
+          text/plain:
+            schema: {type: string, maxLength: 4194304}
+      responses:
+        '200':
+          description: Résultat au format fields
+          content:
+            text/plain:
+              schema: {type: string}
+        '400': {description: 'Corps invalide, ou identifiant inconnu pour read et take'}
+        '404': {description: Opération inconnue de ce serveur}
+        '409': {description: 'Identifiant déjà pris par une autre définition, tâche inachevée, annulée ou en échec'}
+        '410': {description: Résultat expiré}
+        '413': {description: Corps dépassant 4 Mio}
+        '504': {description: 'Issue inconnue : la demande a pu prendre effet'}
+        default: {$ref: '#/components/responses/ServiceFailure'}
   /portable/cp/{operation}:
     post:
       summary: Gérer une session CP avec le jeton opérateur
@@ -2063,8 +2249,9 @@ components:
     Capacity:
       name: capacity
       in: query
-      required: true
-      description: Capacité fixée à la première écriture.
+      description: |
+        Capacité fixée à la première écriture. Sans ce paramètre, 2147483647 pour une file et 128
+        pour un topic. Une autre capacité que celle déjà fixée est refusée par 400 : la redonner à chaque requête.
       schema: {type: integer, minimum: 1, maximum: 2147483647}
     RingCapacity:
       name: ringCapacity
@@ -2468,6 +2655,26 @@ components:
           schema: {type: string}
     Previous:
       description: Valeur précédente exacte, éventuellement vide, obtenue au moment de la mutation.
+      content:
+        text/plain:
+          schema: {type: string}
+    PreviousLine:
+      description: Valeur précédente, éventuellement vide, obtenue au moment de la mutation. Le serveur ajoute un LF final à une valeur non vide, à retirer.
+      content:
+        text/plain:
+          schema: {type: string}
+    ValueLine:
+      description: Valeur, éventuellement vide. Le serveur ajoute un LF final à une valeur non vide, à retirer.
+      content:
+        text/plain:
+          schema: {type: string}
+    Count:
+      description: Nombre en décimal. La réponse se termine par un LF.
+      content:
+        text/plain:
+          schema: {type: string}
+    Present:
+      description: true si la clé existe, false sinon. La réponse se termine par un LF.
       content:
         text/plain:
           schema: {type: string}

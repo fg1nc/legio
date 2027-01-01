@@ -14,6 +14,7 @@ from legio_client import (
     COUNT_DOWN_LATCH,
     CP_MAP_WRITES,
     CP_SEMAPHORE_PERMITS,
+    DURABLE_TASKS,
     INTEGER,
     LIST,
     LONG,
@@ -61,6 +62,7 @@ from legio_client import (
     SubmissionUnknown,
     Target,
     Task,
+    TaskUnknown,
     TopicMessage,
     UnsupportedCapability,
 )
@@ -114,6 +116,30 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(LegioError) as conflict:
                 client.compute().submit_detached("mine", task)
             self.assertEqual(409, conflict.exception.status)
+
+    def test_a_task_whose_answer_is_lost_may_have_changed(self):
+        ready = 200, b"READY", {"X-Legio-Capabilities": DURABLE_TASKS}
+        with Nuntius(self.url) as client:
+            tasks = client.compute()
+            self.server.replies[:] = [ready, (200, b"~\n", {})]
+            self.assertIsNone(tasks.task_status("mine"))
+            changes = tasks.take_result, tasks.cancel_task, tasks.release_result
+            for change in changes:
+                for lost in ((504, b"", {}), (200, b"+", {})):
+                    self.server.reply = lost
+                    with self.assertRaises(TaskUnknown):
+                        change("mine")
+            self.server.reply = 504, b"", {}
+            with self.assertRaises(SubmissionUnknown):
+                tasks.submit_task("mine", Task("app", "example.Work"))
+            self.server.reply = 409, b"Job failed", {}
+            for call in (*changes, tasks.read_result, tasks.task_status):
+                with self.assertRaises(LegioError) as refused:
+                    call("mine")
+                self.assertEqual(409, refused.exception.status)
+        self.server.reply = 200, b"READY", {}
+        with Nuntius(self.url) as client, self.assertRaises(UnsupportedCapability):
+            client.compute().cancel_task("mine")
 
     def test_a_durable_batch_with_a_lost_answer_is_sent_again_unchanged(self):
         request = DurableRequest(
