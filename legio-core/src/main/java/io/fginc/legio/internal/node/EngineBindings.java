@@ -224,9 +224,12 @@ record EngineBindings(
             Set<ByteBuffer> wanted = new HashSet<>();
             keys.forEach(key -> wanted.add(ByteBuffer.wrap(key)));
             List<KeyValue> result = new ArrayList<>();
-            boolean whole = scan(map, p, page -> page.stream()
-                    .filter(e -> wanted.contains(ByteBuffer.wrap(e.key())))
-                    .forEach(result::add));
+            boolean whole = scan(
+                    map,
+                    p,
+                    page -> page.stream()
+                            .filter(e -> wanted.contains(ByteBuffer.wrap(e.key())))
+                            .forEach(result::add));
             return whole ? result : null;
         }
 
