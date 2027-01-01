@@ -79,6 +79,8 @@ With [`MapChangeSource`](../../legio-stream-client/README.md#suivre-les-mutation
 supplies a snapshot followed by changes. Register candidates with `autoCapture` on data members
 for automatic failover. On `RESET`, discard the previous image of that partition and wait for
 `READY` before exposing the new one as complete. Intermediate changes can be lost during an outage.
+After the loss of every copy of a partition's log, named subscribers, running jobs and positions
+restored from a savepoint all resume with the `RESET` of the next image.
 
 The [console](../../legio-server/README.md#flux-continus-et-retard-cdc) tracks named subscriber lag.
 Stream jobs keep separate positions in their checkpoints. To change parallelism, see the

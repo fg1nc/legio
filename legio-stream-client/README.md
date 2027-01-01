@@ -86,11 +86,14 @@ maintenir une vue par clé. Elle ne distingue pas la cause du retrait ni les com
   enregistrements vaut `end() - next()` tant que `available()` est vrai. Une lecture
   expirée échoue explicitement. Prévoyez la taille de l’image, les marqueurs et les
   écritures durant l’indisponibilité dans la capacité. Chaque topic doit tenir dans une
-  entrée de map. Pour reconstruire après expiration, fermez et relancez la capture,
-  attendez sa disponibilité, puis utilisez `forget` sur le curseur inactif avant de
-  reprendre. Pour un flux, démarrez un nouveau job sur cette nouvelle image.
-- L’erreur `CDC log changed` indique que le journal d’une partition a été remplacé, par exemple
-  après la perte de toutes ses copies. Appelez `forget` sur le curseur : il repart de la dernière image.
+  entrée de map. Pour reconstruire après expiration, fermez et relancez la capture.
+  Dès qu’une nouvelle image est publiée, l’abonné et le flux y reprennent avec son `RESET`.
+- Si toutes les copies d’un journal sont perdues, chaque lecteur reçoit le `RESET` de l’image
+  suivante, quelle que soit la longueur du nouveau journal. Cela vaut pour un abonné nommé, un job
+  en cours et une position restaurée d’un point de sauvegarde. Une capture restée ouverte constate
+  la perte à sa première écriture dans ce journal et publie de nouveau toutes les partitions. Entre
+  la perte et cette image, la lecture échoue avec `CDC log discontinuity` : réessayez.
+  Un job s’arrête après plusieurs échecs de suite : relancez-le depuis un point de sauvegarde.
 - En mode manuel, surveillez `capture.completion()`. Une erreur de décodage ou de
   publication arrête la capture. Après la perte du membre, attendez son départ de la
   vue du cluster puis relancez la capture. Une coupure peut faire perdre des états intermédiaires. Le contrôle

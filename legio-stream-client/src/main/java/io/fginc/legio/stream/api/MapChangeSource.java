@@ -74,8 +74,8 @@ public record MapChangeSource<K, V>(String map, int capacity)
     /// @param <V> map value type
     public record Change<K, V>(int partition, Kind kind, K key, V value) implements Serializable {}
 
-    /// Stable source split. The log identity distinguishes a recovered position from one
-    /// belonging to an entirely new cluster.
+    /// Stable source split. It names the log that `first` belongs to: a split opened after the loss or
+    /// the replacement of that log starts at the latest image.
     /// @param map source map
     /// @param number partition number
     /// @param log unique identity of the log
@@ -422,7 +422,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         // follow() delivers state and concurrent mutations through the same ordered queue.
         // Fail closed on publication errors: continuing would silently skip this record.
         // A sequence already given means that the log lost records: only the map can state them again.
-        // Returns whether the record is in the current image of a log that holds all of it.
+        // Returns whether the record follows the others of its image.
         private synchronized boolean record(int p, Kind kind, K k, V v) {
             if (stopped) return false;
             try {
@@ -492,7 +492,7 @@ public record MapChangeSource<K, V>(String map, int capacity)
         return image;
     }
 
-    /** Where a reader at {@code at} goes on: there, or at the latest image if its records are gone. */
+    /** Where a reader at {@code at} goes on: there, or at the latest image if its next record is gone. */
     private static <K, V> Offset resume(ReliableTopic<Entry<K, V>> log, Offset at, Offset image) {
         if (at.image().equals(image.image())) return at;
         return at.log().equals(image.log()) && continues(log, at) ? at : image;
