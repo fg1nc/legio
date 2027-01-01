@@ -99,7 +99,7 @@ Download the `legio-server` and `legio-console` archives of [release 0.10.0](htt
 | macOS | `legio-server.app/Contents/MacOS/legio-server` |
 | Windows | `legio-server\legio-server.exe` |
 
-The `legio-console` launchers follow the same pattern. Put them in your `PATH` or call them by their full path. The packages carry no publisher signature, so macOS and Windows may ask you to confirm the first launch.
+The `legio-console` launchers follow the same pattern. Put them in your `PATH` or call them by their full path. The packages carry no publisher signature, so macOS and Windows may ask you to confirm the first launch. Windows is supported [for development, not for production](../reference/windows.md).
 
 Run each server in its own terminal. Wait until the first one prints `ready` before you start the second.
 

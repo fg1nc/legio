@@ -5,7 +5,7 @@ rem
 rem   legio-cluster.bat              3 servers
 rem   legio-cluster.bat 5            5 servers
 rem   legio-cluster.bat 3 console    3 servers, then the console in this window
-rem Close a server's window (or Ctrl-C in it) to stop that node.
+rem Press Ctrl-C in a server's window to stop that node. Closing the window leaves it little time to hand over its data.
 setlocal DisableDelayedExpansion
 set "COUNT=%~1"
 if not defined COUNT set "COUNT=3"

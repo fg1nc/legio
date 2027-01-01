@@ -35,7 +35,9 @@ class DiskBlockStoreTest {
 
     @Test
     void closeKeepsTheDirectoryLockedUntilTheLastWriteIsPublished() throws Exception {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "directories are synced on POSIX only");
         var writing = new CountDownLatch(1);
         var resume = new CountDownLatch(1);
         var closing = new CountDownLatch(1);
@@ -146,7 +148,9 @@ class DiskBlockStoreTest {
 
     @Test
     void theFirstBlockForcesThePartitionEntryThenTheRenameEvenInAnExistingDirectory() throws IOException {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "directories are synced on POSIX only");
         Path folder = dir.resolve("3");
         List<Path> synced = new ArrayList<>();
         for (boolean existing : List.of(false, true)) {
@@ -176,7 +180,9 @@ class DiskBlockStoreTest {
 
     @Test
     void newStoreDirectoriesAreSyncedBeforeUseAndAnOpenFailureIsRetriable() throws IOException {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "directories are synced on POSIX only");
         Path root = dir.resolve("new/blocks");
         assertThrows(
                 IOException.class,
@@ -192,7 +198,9 @@ class DiskBlockStoreTest {
 
     @Test
     void failedParentSyncMustBeRetriedBeforeAcknowledgingTheFirstBlock() throws IOException {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "directories are synced on POSIX only");
         List<Path> synced = new ArrayList<>();
         try (DiskBlockStore store = DiskBlockStore.open(dir, 100, true, path -> {
             synced.add(path);
@@ -211,7 +219,9 @@ class DiskBlockStoreTest {
 
     @Test
     void failedRenameSyncRestoresThePreviousBytesAndQuota() throws IOException {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(
+                dir.getFileSystem().supportedFileAttributeViews().contains("posix"),
+                "directories are synced on POSIX only");
         Path folder = dir.resolve("1");
         try (DiskBlockStore store = DiskBlockStore.open(dir, 100, true, path -> {
             if (path.equals(folder) && Files.exists(folder.resolve("b"))) {

@@ -74,6 +74,8 @@ la console et ses commandes.
 
 ### Sous Windows
 
+Windows est pris en charge [pour le développement, pas pour la production](docs/reference/windows.fr.md).
+
 Les fichiers `.cmd` lancent les `.bat` de `installDist` depuis cmd ou PowerShell, sans droits
 administrateur ni mode développeur. Exemple dans PowerShell pour la session en cours :
 

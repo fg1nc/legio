@@ -71,7 +71,7 @@ class SortedShuffleStoreTest {
 
     @Test
     void spilledPassesAndOutputsAreReadableByTheNodeUserOnly() throws Exception {
-        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"));
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"), "needs POSIX file permissions");
         Path base = dir.resolve("spill");
         try (SortedShuffleStore store = new SortedShuffleStore(base, 1024)) {
             OutputId id = new OutputId("job", 0, 0, 1);

@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /** Optional parent process for a standalone installation. Never join the cluster from here. */
 final class ServerSupervisor {
@@ -15,6 +16,9 @@ final class ServerSupervisor {
     static final int STOP = 76;
     /** The launcher of the archive with its own Java, null for a JVM started by {@code java}. */
     static final String PACKAGED = System.getProperty("jpackage.app-path");
+
+    /** Longest wait for a server that only the console can ask to stop. */
+    private static final Duration STOP_LIMIT = Duration.ofMinutes(1);
 
     private static final String PARENT = "LEGIO_SUPERVISOR_PID";
     private static final System.Logger LOG = System.getLogger(ServerSupervisor.class.getName());
@@ -43,9 +47,8 @@ final class ServerSupervisor {
             Process child = builder.start();
             Thread hook = new Thread(
                     () -> {
-                        child.destroy();
                         try {
-                            child.waitFor();
+                            stop(child);
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
                         }
@@ -79,6 +82,16 @@ final class ServerSupervisor {
             LOG.log(System.Logger.Level.INFO, "Server exited with code " + code + ". Restart in " + delay + "s");
             Thread.sleep(Duration.ofSeconds(delay));
         }
+    }
+
+    /**
+     * Stops the server with this process, and lets it hand its data over first. On Windows, {@code destroy()}
+     * ends a process at once: the server shares this console and received the same Ctrl-C, so wait for it.
+     */
+    static void stop(Process server) throws InterruptedException {
+        if (!server.supportsNormalTermination() && server.waitFor(STOP_LIMIT.toSeconds(), TimeUnit.SECONDS)) return;
+        server.destroy();
+        server.waitFor();
     }
 
     /** The server's process, with a heap of {@code size}, or of the size its JVM chooses when null. */

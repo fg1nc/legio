@@ -99,7 +99,7 @@ Téléchargez les archives `legio-server` et `legio-console` de la [version 0.10
 | macOS | `legio-server.app/Contents/MacOS/legio-server` |
 | Windows | `legio-server\legio-server.exe` |
 
-Les lanceurs de `legio-console` suivent le même modèle. Placez-les dans le `PATH` ou utilisez leur chemin complet. Les paquets n’ont pas de signature d’éditeur. macOS et Windows peuvent donc demander une confirmation au premier lancement.
+Les lanceurs de `legio-console` suivent le même modèle. Placez-les dans le `PATH` ou utilisez leur chemin complet. Les paquets n’ont pas de signature d’éditeur. macOS et Windows peuvent donc demander une confirmation au premier lancement. Windows est pris en charge [pour le développement, pas pour la production](../reference/windows.fr.md).
 
 Lancez chaque serveur dans son propre terminal. Attendez que le premier indique `ready` avant de lancer le second.
 

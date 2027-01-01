@@ -443,6 +443,8 @@ for `legio-server` and `legio-console`. Unpack the archive wherever you want. Ja
 | macOS arm64 | `legio-server-<version>-macos-arm64.tar.gz` | `legio-server.app/Contents/MacOS/legio-server` |
 | Linux x64, arm64 (glibc) | `legio-server-<version>-linux-<arch>.tar.gz` | `legio-server/bin/legio-server` |
 
+Windows is supported [for development, not for production](docs/reference/windows.md).
+
 On Windows, run `.\legio-server\legio-cluster.bat` after extraction to start three local servers,
 each in its own window. For two servers and the interactive console, extract the console ZIP into
 the same parent directory and run `.\legio-server\legio-cluster.bat 2 console`. The script selects
