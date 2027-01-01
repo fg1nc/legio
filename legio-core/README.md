@@ -153,6 +153,9 @@ Le deuxième filtre cible la graine 628 et vérifie aussi les valeurs sur chaque
 La graine 110 rejoue les écritures pendant les arrivées et les départs, en complément des tests
 ciblés de transfert de primaire. La graine 153 utilise le placement stable du membre saturé.
 
+Un scénario garde aussi des graines qui ont échoué un jour : `Seeds.plus(496, 687).check(…)`. Elles passent après la plage
+demandée, à chaque `build`, sauf avec `-Dlegio.sim.seed=S`, qui ne rejoue que S. Ajoutez la graine en corrigeant sa cause.
+
 Certaines méthodes choisissent leurs graines directement. Voici les limites à considérer lors de la
 qualification d'une version.
 
