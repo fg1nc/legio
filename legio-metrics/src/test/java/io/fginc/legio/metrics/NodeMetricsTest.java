@@ -67,7 +67,7 @@ class NodeMetricsTest {
                     assertEquals(0.0, value(text, metric));
                 }
                 assertEquals(
-                        29,
+                        30,
                         text.lines()
                                 .filter(line -> line.startsWith("legio_") && !line.startsWith("legio_jvm_"))
                                 .count());
