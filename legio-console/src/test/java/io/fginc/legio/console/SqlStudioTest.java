@@ -1160,6 +1160,10 @@ class SqlStudioTest {
                                     + " document.querySelector('#sql-run').click(); }"
                                     + " const m = monaco.editor.getModelMarkers({ owner: 'legio' })[0];"
                                     + " return m?.startLineNumber === 3 && m.startColumn === 8 && m.endColumn === 12"
+                                    + " && m.message.includes('Colonne') && m.message.includes('introuvable')"
+                                    + " && document.querySelector('.sql-problem p')?.textContent === m.message"
+                                    + " && document.querySelector('.sql-problem button')?.textContent.includes('ligne 3, colonne 8')"
+                                    + " && document.querySelector('.sql-problem details')?.open === false"
                                     + " && new Set([...document.querySelectorAll('.view-line span span')].map(s => getComputedStyle(s).color)).size >= 5; })()",
                             "",
                             "(() => { if (!window.dark) { window.dark = document.documentElement.dataset.theme; document.querySelector('#theme').click(); }"

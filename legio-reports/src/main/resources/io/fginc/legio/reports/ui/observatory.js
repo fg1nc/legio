@@ -600,7 +600,7 @@ const observatory = (() => {
 
   /** The state of the cluster as one sentence, the most serious problem first. */
   function health(info) {
-    if (state.infoError) return ["off", "Connexion perdue", "Dernier état connu à " + clock(lastUpdate) + "."];
+    if (state.infoError) return ["off", "Suivi interrompu", "Dernier état connu à " + clock(lastUpdate) + "."];
     const dead = info.members.filter(m => m.state === "DEAD"), suspect = info.members.filter(m => m.state === "SUSPECT");
     const names = list => list.slice(0, 3).map(memberLabel).join(", ") + (list.length > 3 ? " et " + num(list.length - 3) + " autres" : "");
     const missing = [info.partitionsAtRisk > 0 && several(info.partitionsAtRisk, "partition", "partitions"),

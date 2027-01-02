@@ -202,6 +202,7 @@ class RegistrationsTest {
             expect(browser, "sent === 5");
             browser.eval("answer()");
             expect(browser, view + ".includes('Aucun calcul visible')");
+            expect(browser, view + ".includes('autorisée à consulter') && !" + view + ".includes('readableBy')");
         }
     }
 

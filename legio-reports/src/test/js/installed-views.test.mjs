@@ -56,8 +56,8 @@ test("a view whose service is down keeps its tab and its content, and says why",
   const shell = shown();
   for (const [failure, text] of [
     [refused(503, "Service des commandes arrêté"), "Son service ne répond pas (Service des commandes arrêté)."],
-    [refused(500, "500 Server Error"), "Son service ne répond pas (500 Server Error)."],
-    [() => { throw new TypeError("Failed to fetch"); }, "Connexion interrompue ou réponse illisible."]]) {
+    [refused(500, "500 Server Error"), "Erreur du serveur (HTTP 500)."],
+    [() => { throw new TypeError("Failed to fetch"); }, "Nœud injoignable. Vérifiez la connexion."]]) {
     answers["/api/observatory/views/orders/status"] = failure;
     renders = 0;
     await views.discover(request);

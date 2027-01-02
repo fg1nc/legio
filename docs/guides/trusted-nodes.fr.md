@@ -118,7 +118,7 @@ Gardez le lien de session de la console privé. Aucun accès au répertoire de l
 ou à la page d’administration n’est nécessaire. Le droit permet uniquement de consulter
 les identifiants, les décisions et les échéances des certificats.
 
-Dans **Membres → Accès**, vérifiez l’adresse de l’autorité affichée.
+Dans **Membres → Nœuds autorisés**, vérifiez l’adresse de l’autorité affichée.
 Le tableau présente trois informations distinctes.
 
 | Indication | Interprétation |

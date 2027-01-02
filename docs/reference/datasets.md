@@ -133,7 +133,7 @@ long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).c
   each member ran. Progress
   advances by wave of tasks (the job state is written at the end of each wave); a failed job
   no longer shows tasks done. Each call reads the states of all members again: query it
-  every few seconds at most. The web console shows the same list (**Calculs** (Compute), **Jobs** tab).
+  every few seconds at most. The web console shows the same list (**Calculs** (Compute), **Exécutions** (Runs) tab).
 - **Shared variables.** `datasets.broadcast(valeur)` writes a value once into the cluster;
   the functions that capture it carry only its identifier and each member reads it once,
   then keeps it in memory (`Broadcast.value()`, `destroy()` or `try` to remove it). An

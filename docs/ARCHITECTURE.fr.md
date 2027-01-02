@@ -2313,7 +2313,7 @@ l'état : la progression avance à chaque écriture de l'état par le coordinate
 vague de tâches, et les tâches en cours ne sont pas montrées. Le soumetteur allège l'état fini qu'il
 a lu (`withoutResults`) au lieu de l'effacer ; le coordinateur qui l'a repris le laisse tel quel. Le
 balayage existant l'efface 10 min après sa fin. `legio-server` le sert en JSON (`DatasetsApi`,
-opérateur seulement) et la console l'affiche (**Calculs**, onglet **Jobs**). Aucun message nouveau.
+opérateur seulement) et la console l'affiche (**Calculs**, onglet **Exécutions**). Aucun message nouveau.
 
 **Cache.** `cache()` / `persist()` enveloppe le plan dans un nœud `DatasetPlan.Cached` (identifiant
 unique) ; `JobPlan` et le moteur ne changent pas. Les partitions sont rangées par `DatasetCache`

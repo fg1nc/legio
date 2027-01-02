@@ -5,6 +5,12 @@ import vm from "node:vm";
 
 const script = name => readFileSync(new URL("../../main/resources/io/fginc/legio/console/" + name, import.meta.url), "utf8");
 
+test("the trust registry uses the same French title in the browser and on the page", () => {
+  const page = script("trust/index.html");
+  assert.ok(page.includes("<title>Nœuds autorisés · Legio</title>"));
+  assert.ok(page.includes("<h1>Nœuds autorisés</h1>"));
+});
+
 test("a broken event stream can reconnect, but a rejected session tells the user how to reopen it", async () => {
   const handlers = {}, nodes = {}, notices = [];
   let closed = false, status = 503;

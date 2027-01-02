@@ -118,7 +118,7 @@ Keep the session link of the console private. No access to the authority’s dir
 or to the administration page is needed. The right only allows reading
 the identifiers, the decisions and the expiry dates of the certificates.
 
-In **Membres → Accès** (Members → Access), check the authority address that is shown.
+In **Membres → Nœuds autorisés** (Members → Authorized nodes), check the authority address that is shown.
 The table presents three distinct pieces of information.
 
 | Indication | Interpretation |

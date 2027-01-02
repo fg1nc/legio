@@ -16,7 +16,7 @@ et slf4j avec Logback pour les logs. Avec `--ui`, il sert aussi une
 Avec `legio-console --trust-admin`, la console sert exclusivement l’autorité
 [Trusted Nodes](../docs/guides/trusted-nodes.fr.md) et sa page d’administration locale.
 Pour démarrer un membre approuvé, lancez `legio-console --trust-dir=/chemin/du/profil`.
-Avec `--ui`, **Membres → Accès** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.fr.md#consulter-les-échéances-dans-observatory)
+Avec `--ui`, **Membres → Nœuds autorisés** permet de [consulter les décisions et échéances](../docs/guides/trusted-nodes.fr.md#consulter-les-échéances-dans-observatory)
 si l’autorité a désigné ce profil avec `LEGIO_TRUST_OBSERVER`.
 
 Les modules courants sont inclus, sauf le streaming et le stockage hors tas.
@@ -159,14 +159,14 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 | | Flux | [Suivi d’une clé, réplication et trafic TCP animé](../docs/guides/observatory-flux.fr.md) |
 | | Consensus | [Groupes Raft, élections et verrous détenus](../docs/guides/observatory-cp.fr.md) |
 | | Redémarrage | [Redémarrage progressif](../docs/guides/rolling-restart.fr.md) de tous les serveurs |
-| | Accès | [Registre Trusted Nodes](../docs/guides/trusted-nodes.fr.md) |
+| | Nœuds autorisés | [Registre Trusted Nodes](../docs/guides/trusted-nodes.fr.md) |
 | **Partitions** | Grille | Les 271 partitions colorées par primaire, détail d'une partition |
 | | Équilibre | [Primaires, volume et activité](../docs/guides/observatory-partitions.fr.md) de chaque membre |
 | | Transferts | Copies en cours |
 | **Données** | Maps | [Comparer les maps](../docs/guides/map-explorer.fr.md), entrées paginées et filtrées ; **Écrire une entrée** ouvre `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, avec la cohérence par opération ; `clear`, maps répliquées |
 | | Fichiers | `legio:/demo/…` : parcours, dépôt depuis le navigateur, téléchargement, `cat`, `mv`, `rm`, `mkdir` |
 | | Structures | Compteurs, ensembles, files (capacité, attente de `poll`), topics, identifiants |
-| **Calculs** | Jobs | [Historique et résultats](../docs/guides/compute-history.fr.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
+| **Calculs** | Exécutions | [Historique et résultats](../docs/guides/compute-history.fr.md), graphe des étapes, plan expliqué, durées, octets redistribués, partitions lentes et relances |
 | | Détachés | [Calculs détachés](../docs/guides/compute.fr.md#détacher-un-calcul-de-son-client), planifiés et services : état, étapes, annulation, suppression |
 | | Tâches | [Tâches distribuées, CPU et allocations](../docs/guides/compute-history.fr.md#suivre-les-tâches-et-mesurer-leurs-ressources) |
 | | Lots | [Lots durables](../legio-batch/README.fr.md#suivre-un-lot-et-mesurer-le-risque) : résultats enregistrés, coût d’un arrêt, protection |
@@ -174,7 +174,8 @@ indique qu’aucun lien utilisable n’est annoncé, notamment lors d’un lance
 | | Lancer | `fill`, `total`, `top`, `where`, `nodes`, avec les tâches de la console |
 | | Applications | Applications déployées (retrait possible) |
 | **Workflows** | | [Exécutions](../docs/guides/workflows.fr.md#voir-lexécution) : graphe, chronologie, ce qui a pris du temps, comparaison de deux workflows, déroulé pas à pas |
-| **Journal** | | [Historique du service](../docs/guides/incidents.fr.md) et changements observés par la page |
+| **Journal** | Journal | [Historique du service](../docs/guides/incidents.fr.md) et changements observés par la page |
+| | Journaux des membres | Lignes de journal par membre, niveau et période |
 
 Le bouton **Terminal**, en bas du menu, ouvre sur n’importe quelle page les commandes du shell avec la
 même sortie, guillemets compris, et l’historique avec ↑ et ↓.
@@ -576,7 +577,7 @@ Les commandes `dataset run`, `jobs`, `status`, `watch` et `outcome` sont décrit
 
 ### Repérer une étape lente
 
-Dans **Calculs**, onglet **Jobs**, ouvrez un job et cliquez sur une étape
+Dans **Calculs**, onglet **Exécutions**, ouvrez un job et cliquez sur une étape
 du graphe pour atteindre la ligne correspondante du plan expliqué. Les flèches suivent les
 redistributions. Une jointure peut donc recevoir les sorties de deux étapes. La colonne
 **Durée** met en évidence l’étape la plus longue et **Relances** signale les tâches relancées.
@@ -638,7 +639,7 @@ La console indique les dates des plus anciennes lignes ordinaires et WARN/ERROR 
 ainsi que les membres indisponibles, sans tampon ou sans accès autorisé. Le tampon disparaît
 au redémarrage. Cette commande fonctionne sans collecteur OTLP.
 
-Dans **Journal → Logs** de `legio-console --ui`, choisir le niveau minimal, le préfixe du membre
+Dans **Journal → Journaux des membres** de `legio-console --ui`, choisir le niveau minimal, le préfixe du membre
 et le domaine. L’actualisation toutes les trois secondes est facultative et s’interrompt lorsque
 la page est masquée. La console utilise les mêmes serveurs de confiance et le même jeton que la CLI.
 

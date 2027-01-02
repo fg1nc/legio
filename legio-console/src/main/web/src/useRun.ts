@@ -25,9 +25,9 @@ export function useRun(onError: (message: string) => void) {
         failures.current = 0;
       } catch (e) {
         if (!current) return;
-        const { expired, message } = e as Error & { expired?: boolean };
+        const { expired } = e as Error & { expired?: boolean };
         const lost = expired || ++failures.current === 5;
-        if (lost) onError(expired ? message : "La console ne répond plus : " + message);
+        if (lost) onError(requestMessage(e));
         next = lost ? { state: "none" } : { ...run };
       }
       if (current) setRun(next);

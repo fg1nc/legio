@@ -108,6 +108,7 @@ final class WebConsole implements AutoCloseable {
     private static final System.Logger log = System.getLogger(WebConsole.class.getName());
     // Separate from http.url, which maintenance commands use for the server API.
     private static final String URL_ATTRIBUTE = "legio.console.url";
+    private static final String NO_SESSION = "Session absente ou invalide. Ouvrez le lien affiché par legio-console.";
     private static final String RESOURCES = "/io/fginc/legio/console/ui/";
     private static final List<String> OWN_FILES = List.of("index.html", "console.js", "console.css", "rolling.js");
     /** SQL Studio, built by Vite from src/main/web. */
@@ -399,7 +400,7 @@ final class WebConsole implements AutoCloseable {
                 return;
             }
             if (!authorized(ex)) {
-                sendText(ex, 401, "Missing or wrong token: open the URL that legio-console printed");
+                sendText(ex, 401, NO_SESSION);
                 return;
             }
             String path = ex.getRequestURI().getPath();
@@ -548,9 +549,9 @@ final class WebConsole implements AutoCloseable {
                     ex,
                     401,
                     linkUsed.get() && same(parameter(ex, "token"), this.link)
-                            ? "This link was already used: it opens one session. Use the page already open, or restart"
-                                    + " legio-console for a new link"
-                            : "Missing or wrong token: open the URL that legio-console printed");
+                            ? "Ce lien a déjà été utilisé. Revenez à la page ouverte ou redémarrez legio-console"
+                                    + " pour obtenir un nouveau lien."
+                            : NO_SESSION);
             return;
         }
         if (link) deleteOpener();

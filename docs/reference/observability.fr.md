@@ -192,12 +192,12 @@ Le menu de gauche a sept entrées, identiques sur le serveur et sur la console.
 | Menu | Onglets |
 |---|---|
 | **Accueil** | État du cluster en une phrase, courbe, derniers événements, répartition des données |
-| **Membres** | Liste, Liaisons, Flux, Consensus, et sur la console Redémarrage et Accès |
+| **Membres** | Liste, Liaisons, Flux, Consensus, et sur la console Redémarrage et Nœuds autorisés |
 | **Partitions** | Grille, Équilibre, Transferts |
 | **Données** | Maps, Fichiers, et sur la console Structures |
-| **Calculs** | Jobs, Tâches, Lots, et sur la console Lancer et Applications |
+| **Calculs** | Exécutions, Tâches, Lots, et sur la console Lancer et Applications |
 | **Workflows** | Exécutions de chaque fichier, puis graphe, chronologie et fichier de l’une d’elles |
-| **Journal** | Événements observés, avec recherche et export |
+| **Journal** | Événements observés, avec recherche et export, et sur la console Journaux des membres |
 
 Dans **Membres**, cliquez sur un membre pour ouvrir son volet : **Résumé**, **Ressources**,
 **Copies** et, sur la console, **Maintenance**. **Copies** montre où sont ses copies de secours ;

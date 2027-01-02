@@ -133,7 +133,7 @@ long evens = Datasets.on(legio).range(0, 1_000_000, 8).filter(n -> n % 2 == 0).c
   chaque membre en a exécuté. La progression
   avance par vague de tâches (l'état du job est écrit à la fin de chaque vague) ; un job échoué
   n'indique plus de tâches faites. Chaque appel relit les états de tous les membres : interrogez-le
-  toutes les quelques secondes au plus. La console web affiche la même liste (**Calculs**, onglet **Jobs**).
+  toutes les quelques secondes au plus. La console web affiche la même liste (**Calculs**, onglet **Exécutions**).
 - **Variables partagées.** `datasets.broadcast(valeur)` écrit une valeur une fois dans le cluster ;
   les fonctions qui la capturent n'emportent que son identifiant et chaque membre la lit une fois,
   puis la garde en mémoire (`Broadcast.value()`, `destroy()` ou `try` pour la retirer). Un
