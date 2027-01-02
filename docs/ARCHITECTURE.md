@@ -1705,7 +1705,8 @@ per partition, replicates them and decides on the recovery from the report of th
   a more recent tombstone (journaled, purged after `tombstoneTtl` like
   those of `remove`) instead of `DropMap`: a member that was absent during the `clear()` and comes back
   within the delay keeps its copies, and only tombstones prevent their entries from coming back. Cost:
-  one record per entry. When journaling is enabled, it also records the partition markers of non-persistent maps.
+  one record per entry. The journal leaves out the partition markers of maps in memory: none of their entries can come
+  back from the disk, so clearing or destroying such a map neither waits for the disk nor fails with it.
 - **Abandoned partition** (`clear` after a migration): the directory is renamed `<p>.dropped`, the
   root synced, then it is deleted; a `.dropped` directory found at startup is deleted.
 - **Replay.** For each partition: the most recent readable snapshot whose following journals

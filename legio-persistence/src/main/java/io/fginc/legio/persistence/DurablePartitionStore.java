@@ -240,7 +240,7 @@ final class DurablePartitionStore implements MapJournal {
     private final Path root;
     private final Sync sync;
     private final long logThreshold;
-    private final Predicate<String> persistent;
+    private final Kept kept;
     private final Map<String, Boolean> persistentCache = new ConcurrentHashMap<>();
     private final Consumer<Runnable> background;
     private final java.util.function.LongSupplier millis;
@@ -272,7 +272,7 @@ final class DurablePartitionStore implements MapJournal {
             StorageDisk disk,
             Settings settings,
             int partitionCount,
-            Predicate<String> persistent,
+            Kept kept,
             Consumer<Runnable> background,
             java.util.function.LongSupplier millis,
             AutoCloseable lock) {
@@ -281,7 +281,7 @@ final class DurablePartitionStore implements MapJournal {
         this.root = settings.directory();
         this.sync = settings.sync();
         this.logThreshold = settings.logBytes();
-        this.persistent = persistent;
+        this.kept = kept;
         this.background = background;
         this.millis = millis;
         this.lock = lock;
@@ -296,7 +296,7 @@ final class DurablePartitionStore implements MapJournal {
      * {@link #recover} next, before any other method.
      *
      * @param entries    the store that holds the entries in memory
-     * @param persistent which maps are kept on disk
+     * @param kept       what is kept on disk
      * @param background runs the writing of snapshots, one task at a time or several
      * @param millis     the wall clock, to date the snapshots
      * @throws IOException when the directory cannot be used, or another node holds it
@@ -306,7 +306,7 @@ final class DurablePartitionStore implements MapJournal {
             StorageDisk disk,
             Settings settings,
             int partitionCount,
-            Predicate<String> persistent,
+            Kept kept,
             Consumer<Runnable> background,
             java.util.function.LongSupplier millis)
             throws IOException {
@@ -326,7 +326,7 @@ final class DurablePartitionStore implements MapJournal {
         } catch (IOException e) {
             throw new IOException("Directory " + settings.directory() + " is in use by another Legio node", e);
         }
-        return new DurablePartitionStore(entries, disk, settings, partitionCount, persistent, background, millis, lock);
+        return new DurablePartitionStore(entries, disk, settings, partitionCount, kept, background, millis, lock);
     }
 
     /** The directory of the journals and snapshots. */
@@ -336,7 +336,12 @@ final class DurablePartitionStore implements MapJournal {
 
     /** Whether the entries of {@code map} are kept on disk. */
     private boolean persistent(String map) {
-        return persistentCache.computeIfAbsent(map, persistent::test);
+        return persistentCache.computeIfAbsent(map, kept::map);
+    }
+
+    /** Whether this entry is kept on disk. */
+    private boolean persistent(String map, byte[] key) {
+        return persistent(map) && kept.entry(map, key);
     }
 
     // --- recovery -----------------------------------------------------------------------------
@@ -556,7 +561,7 @@ final class DurablePartitionStore implements MapJournal {
                         warnSnapshot(file, "unexpected record");
                         return -1;
                     }
-                    if (persistent(put.map())) {
+                    if (persistent(put.map(), put.key())) {
                         entries.put(part.id, put.map(), put.key(), put.value());
                     }
                     count++;
@@ -623,7 +628,7 @@ final class DurablePartitionStore implements MapJournal {
     private void apply(int partition, Change change) {
         switch (change) {
             case Put put -> {
-                if (persistent(put.map())) {
+                if (persistent(put.map(), put.key())) {
                     entries.put(partition, put.map(), put.key(), put.value());
                 }
             }
@@ -1128,7 +1133,7 @@ final class DurablePartitionStore implements MapJournal {
     private List<StoredEntry> persistentEntries(int partition) {
         List<StoredEntry> copy = new ArrayList<>();
         entries.forEach(partition, e -> {
-            if (persistent(e.map())) {
+            if (persistent(e.map(), e.key())) {
                 copy.add(e);
             }
         });
@@ -1429,7 +1434,7 @@ final class DurablePartitionStore implements MapJournal {
 
     @Override
     public void put(int partition, String map, byte[] key, Versioned value) {
-        if (!persistent(map)) {
+        if (!persistent(map, key)) {
             entries.put(partition, map, key, value);
             return;
         }
@@ -1439,7 +1444,7 @@ final class DurablePartitionStore implements MapJournal {
 
     @Override
     public void remove(int partition, String map, byte[] key) {
-        if (persistent(map) && entries.get(partition, map, key) != null) {
+        if (persistent(map, key) && entries.get(partition, map, key) != null) {
             append(partition, new Forget(map, key));
             entries.remove(partition, map, key);
             maybeSnapshot(partition);

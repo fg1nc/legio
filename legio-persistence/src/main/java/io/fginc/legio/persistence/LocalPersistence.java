@@ -7,7 +7,6 @@ import io.fginc.legio.spi.StorageDisk;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 /** Local disk formats for persistent maps and file blocks. */
 public final class LocalPersistence implements PersistenceProvider {
@@ -17,11 +16,11 @@ public final class LocalPersistence implements PersistenceProvider {
             StorageDisk disk,
             MapJournal.Settings settings,
             int partitionCount,
-            Predicate<String> persistent,
+            MapJournal.Kept kept,
             Consumer<Runnable> background,
             java.util.function.LongSupplier millis)
             throws IOException {
-        return DurablePartitionStore.open(entries, disk, settings, partitionCount, persistent, background, millis);
+        return DurablePartitionStore.open(entries, disk, settings, partitionCount, kept, background, millis);
     }
 
     @Override

@@ -35,6 +35,18 @@ public interface MapJournal extends PartitionStore, AutoCloseable {
         }
     }
 
+    /** What the journal keeps on disk. The answers never change while the journal is open. */
+    @FunctionalInterface
+    public interface Kept {
+        /** Whether entries of {@code map} are kept. */
+        boolean map(String map);
+
+        /** Whether this entry of a kept map is kept: all of them by default. */
+        default boolean entry(String map, byte[] key) {
+            return true;
+        }
+    }
+
     /**
      * What {@link #recover} found.
      *

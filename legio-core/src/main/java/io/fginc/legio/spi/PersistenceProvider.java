@@ -3,7 +3,6 @@ package io.fginc.legio.spi;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 
 /** Optional local data persistence, selected only for persistent maps or disk file blocks. */
 public interface PersistenceProvider {
@@ -22,7 +21,7 @@ public interface PersistenceProvider {
             StorageDisk disk,
             MapJournal.Settings settings,
             int partitionCount,
-            Predicate<String> persistent,
+            MapJournal.Kept kept,
             Consumer<Runnable> background,
             java.util.function.LongSupplier millis)
             throws IOException;

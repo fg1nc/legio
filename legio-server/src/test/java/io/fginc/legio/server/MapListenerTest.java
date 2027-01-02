@@ -232,6 +232,11 @@ class MapListenerTest {
             Thread.sleep(500);
             api = HttpApi.start(near, port, false, false);
             await(() -> !one.lost.isEmpty() && !open.lost.isEmpty());
+            // Each stream comes back on its own: the feed misses what is written before it does.
+            Services.Event loss;
+            do loss = feed.poll();
+            while (loss == null);
+            assertEquals(Services.Kind.LOST, loss.kind());
             writer.put("k", "open");
             writer.put("j", "closed");
             await(() -> one.events.size() == 2 && open.events.size() == 2);
@@ -239,10 +244,6 @@ class MapListenerTest {
             assertEquals(List.of(-1L), open.lost);
             assertEquals(new MapEvent<>(MapEvent.Type.UPDATED, "k", "closed", "open"), one.events.getLast());
             assertEquals(new MapEvent<>(MapEvent.Type.ADDED, "k", null, "open"), open.events.getLast());
-            Services.Event loss;
-            do loss = feed.poll();
-            while (loss == null);
-            assertEquals(Services.Kind.LOST, loss.kind());
             assertEquals(one.events.getLast(), read(feed, 1).getFirst());
             assertEquals(List.of(), one.ends);
         } finally {
