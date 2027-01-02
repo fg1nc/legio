@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Compares the garbage collectors with the resources the Helm chart gives a pod by default: 0.25 processor
-# and 1 GiB per member, the heap at 70 %. One Linux container holds the three members, each in a control
-# group with those limits, and the load process, without limits. Needs Docker and a JDK.
+# Compares the garbage collectors in the smallest pod of the Helm chart: 1 GiB per member, the heap at 70 %,
+# and the 0.25 processor the chart requests, here as a cap (the chart sets none). One Linux container holds
+# the three members, each in a control group with those limits, and the load process, without limits.
+# Needs Docker and a JDK.
 # Usage: legio-benchmark/chart.sh [-Dcollector.rate=200 …], the system properties of Collectors.
 # LEGIO_BENCH_CPUS changes the processors of a member, LEGIO_BENCH_RESULTS the folder of the results.
 set -euo pipefail

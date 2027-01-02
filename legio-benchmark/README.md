@@ -78,7 +78,42 @@ returns the object it received.
 | `CollectionOperations` | Queues (empty, or with 1,000 items waiting) and logs: one caller, then 64. `queueAddAll` and `queueDrainTo`: batches of 10, 100 and 1,000 items |
 | `CollectionCopies` | Replicated maps, sets and counters: one caller |
 
+## Garbage collectors
+
+This measurement concerns Legio alone. It compares Serial, G1 and ZGC on three data members: how long
+they stop, and what the callers see of it.
+
+```sh
+./gradlew :legio-benchmark:benchmarkCollectors   # members of 4 GiB, three processors: 1 h 30
+legio-benchmark/chart.sh                         # members of 1 GiB capped at 0.25 processor, in Docker: 1 h 45
+```
+
+Each round fills the maps, then sends operations alone, then operations with distributed computations.
+The operations follow a timetable: their time counts from the moment they were due, so a pause
+also delays those that queue behind it.
+
+The chart requests 0.25 processor without capping it: a pod may use more when the node is free.
+`LEGIO_BENCH_CPUS=2 legio-benchmark/chart.sh` changes the cap.
+
+| Option | Effect | Default |
+|---|---|---|
+| `-Pbenchmark.rounds` | Full rounds | 3 |
+| `-Pcollector.names` | Collectors | `Serial,G1,Z` |
+| `-Pcollector.jvm` | JVM options of a member | `-Xmx4g -XX:ActiveProcessorCount=3` |
+| `-Pcollector.entries`, `-Pcollector.accounts` | Entries under load, accounts that the computations read | 9,000,000, 500,000 |
+| `-Pcollector.rate` | Operations per second, four reads for one write | 20,000 |
+| `-Pcollector.computations` | Computations at the same time | 2 |
+| `-Pcollector.seconds` | Length of a phase | 120 |
+
+`chart.sh` takes the same options with `-D` in place of `-P`, and has its own defaults for the load.
+
+The `collectors-…` folder contains `summary.md`, the figures of each round (`collectors.csv`), and the pauses
+(`.gc`) and logs of each member. Set aside the rounds in which `processors of other programs` is high:
+ZGC works beside the program and suffers more than the others when processors are short. `noise of the bench`
+gives the longest delay of the load process itself: a wait below it proves nothing.
+
 ## Common rules
+
 
 - For a cluster, three data members and one load process, each in its own JVM, on the loopback;
   2 GiB of heap, G1, three visible processors per member and four for the load. The load
