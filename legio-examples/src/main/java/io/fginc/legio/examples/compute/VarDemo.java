@@ -6,6 +6,7 @@ import io.fginc.legio.LegioMap;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.Member;
 import io.fginc.legio.PartitionMapper;
+import io.fginc.legio.batch.SimulationSeed;
 import io.fginc.legio.examples.Await;
 import io.fginc.legio.examples.ChildNode;
 import io.fginc.legio.examples.DemoCluster;
@@ -385,9 +386,10 @@ public final class VarDemo {
 
         static Scenario[] all() {
             return DRAWN.computeIfAbsent(SEED, seed -> {
+                var simulation = new SimulationSeed(seed);
                 Scenario[] scenarios = new Scenario[SCENARIOS];
                 for (int s = 0; s < SCENARIOS; s++) {
-                    scenarios[s] = draw(new SplittableRandom(seed + s)); // one stream per scenario
+                    scenarios[s] = draw(new SplittableRandom(simulation.forIndex(s))); // one stream per scenario
                 }
                 return scenarios;
             });

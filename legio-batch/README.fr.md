@@ -45,7 +45,11 @@ La plage contient ici les 100 indices de 10 à 109. Les bornes doivent vérifier
 64 indices au plus. Les captures doivent être sérialisables. Utilisez des données
 immuables et une graine dérivée de l’indice pour retrouver le résultat séquentiel :
 `new SplittableRandom(graine.forIndex(indice))`, où `graine` est un `SimulationSeed`.
-Deux simulations de graines voisines, 1 et 2 par exemple, donnent des tirages sans rapport.
+Deux simulations de graines voisines, 1 et 2 par exemple, donnent des tirages sans rapport. Avec `graine + indice`,
+elles partageraient tous leurs tirages sauf ceux d’un indice.
+La graine d’un indice reste la même d’une version de Legio à l’autre. Les tirages dépendent du JDK : utilisez le même
+sur tous les membres. `nextGaussian`, par exemple, a changé dans le JDK 22. Préférez `StrictMath` à `Math` pour
+obtenir le même résultat sur toutes les machines.
 Un départ de membre peut provoquer un rejeu du paquet. Évitez les effets de bord.
 
 La surcharge avec `node.executor()` est bloquante. Elle remet les résultats au consommateur dans l’ordre des indices

@@ -18,6 +18,17 @@ class SimulationSeedTest {
         assertThrows(IllegalArgumentException.class, () -> new SimulationSeed(0).forIndex(-1));
     }
 
+    /** A failure here means that this JDK draws other values: existing simulations would not replay on it. */
+    @Test
+    void drawsOfTheJdkArePinned() {
+        var random = new SplittableRandom(new SimulationSeed(2026).forIndex(1001));
+        assertEquals(-7475844963269846568L, random.nextLong());
+        assertEquals(-1629861642, random.nextInt());
+        assertEquals(-5, random.nextInt(-5, 6));
+        assertEquals(227, random.nextLong(-500, 501));
+        assertEquals(0.11502076608940281, random.nextDouble());
+    }
+
     @Test
     void neighbouringSimulationsShareNoSeed() {
         var seen = new HashSet<Long>();

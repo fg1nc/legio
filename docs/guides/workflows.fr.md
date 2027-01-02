@@ -56,7 +56,7 @@ record ByDepot(Output<Long, Route> routes, Output<Long, Integer> late) implement
 }
 ```
 
-**Rendez toujours le même résultat pour les mêmes entrées.** Une étape interrompue est rejouée. Pour un tirage aléatoire, dérivez la graine de l’indice.
+**Rendez toujours le même résultat pour les mêmes entrées.** Une étape interrompue est rejouée. Pour un tirage aléatoire, dérivez la graine de l’indice avec `new SimulationSeed(graine).forIndex(indice)`.
 
 ## 3. Relier les étapes
 

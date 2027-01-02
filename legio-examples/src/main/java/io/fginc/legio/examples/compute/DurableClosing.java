@@ -9,6 +9,7 @@ import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatch;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.SimulationSeed;
 import io.fginc.legio.examples.Await;
 import io.fginc.legio.examples.DemoCluster;
 import io.fginc.legio.examples.DemoOutput;
@@ -69,7 +70,7 @@ public final class DurableClosing {
         }
 
         long value(long index, long[] cents) {
-            long shock = new SplittableRandom(seed + index).nextLong(-500, 501);
+            long shock = new SplittableRandom(new SimulationSeed(seed).forIndex(index)).nextLong(-500, 501);
             return LongStream.of(cents).map(amount -> amount * shock / 10_000).sum();
         }
     }
