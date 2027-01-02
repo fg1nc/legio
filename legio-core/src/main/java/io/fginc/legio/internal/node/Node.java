@@ -469,7 +469,17 @@ public final class Node {
                             machine.disk(),
                             new MapJournal.Settings(dir, sync, config.persistenceLogBytes()),
                             config.partitionCount(),
-                            this::persistent,
+                            new MapJournal.Kept() {
+                                @Override
+                                public boolean map(String map) {
+                                    return persistent(map);
+                                }
+
+                                @Override
+                                public boolean entry(String map, byte[] key) {
+                                    return !map.equals(Floors.MAP) || keepsFloors(Floors.map(key));
+                                }
+                            },
                             task -> scheduler.execute("persistence", task),
                             clock::millis);
         } catch (IOException | IllegalStateException e) {
@@ -482,6 +492,14 @@ public final class Node {
         if (map.equals(Floors.MAP)) return true;
         String owner = MapService.queueOwner(map);
         return config.persistent(owner != null ? owner : map);
+    }
+
+    /**
+     * Whether the destructions of {@code map} are kept on disk: only where its entries may come back
+     * from a disk. Those of a map in memory must neither wait for the disk nor fail with it.
+     */
+    private boolean keepsFloors(String map) {
+        return persistent(map) || EngineBinaryMaps.isBlockMap(map);
     }
 
     /**

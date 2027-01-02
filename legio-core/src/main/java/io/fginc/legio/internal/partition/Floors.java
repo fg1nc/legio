@@ -190,7 +190,7 @@ public final class Floors {
     }
 
     /** The map of a floor's {@link #key}. */
-    private static String map(byte[] key) {
+    public static String map(byte[] key) {
         return new String(key, Integer.BYTES, ByteBuffer.wrap(key).getInt(), StandardCharsets.UTF_8);
     }
 

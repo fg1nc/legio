@@ -1711,7 +1711,9 @@ par partition, les réplique et décide de la reprise à partir du bilan du jour
   une marque de suppression plus récente qu'elle (journalisée, purgée après `tombstoneTtl` comme
   celles de `remove`) au lieu de `DropMap` : un membre absent pendant le `clear()` qui revient
   dans le délai garde ses copies, et seules des marques empêchent leurs entrées de revenir. Coût :
-  un enregistrement par entrée. Quand le journal est actif, il enregistre aussi les marques par partition des maps non persistantes.
+  un enregistrement par entrée. Le journal laisse de côté les marques par partition des maps en mémoire :
+  aucune de leurs entrées ne peut revenir du disque. Vider ou détruire une telle map n’attend donc pas
+  le disque et n’échoue pas avec lui.
 - **Partition abandonnée** (`clear` après migration) : le dossier est renommé `<p>.dropped`, la
   racine synchronisée, puis supprimé ; un dossier `.dropped` trouvé au démarrage est supprimé.
 - **Relecture.** Pour chaque partition : l'instantané le plus récent lisible dont les journaux

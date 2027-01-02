@@ -96,6 +96,49 @@ class DurablePartitionStoreTest {
     }
 
     @Test
+    void anEntryLeftOutStaysInMemoryOnly() throws IOException {
+        SimDisk disk = new SimDisk();
+        var kept = new MapJournal.Kept() {
+            @Override
+            public boolean map(String map) {
+                return map.equals(KEPT);
+            }
+
+            @Override
+            public boolean entry(String map, byte[] key) {
+                return key[0] != '-';
+            }
+        };
+        try (MapJournal store = open(disk, kept)) {
+            store.recover();
+            store.put(0, KEPT, key("-a"), value("1", 10));
+            store.remove(0, KEPT, key("-a"));
+            store.put(0, KEPT, key("-b"), value("2", 11));
+            assertEquals(0, store.stats().records());
+            assertArrayEquals(key("2"), store.get(0, KEPT, key("-b")).value());
+            for (int i = 0; i < 200; i++) store.put(0, KEPT, key("c"), value("v" + i, 20 + i));
+            assertTrue(store.stats().snapshots() > 0);
+        }
+        try (MapJournal store = open(disk, kept)) {
+            assertEquals(1, store.recover().entries());
+            assertNull(store.get(0, KEPT, key("-b")));
+            assertArrayEquals(key("v199"), store.get(0, KEPT, key("c")).value());
+        }
+    }
+
+    private static MapJournal open(SimDisk disk, MapJournal.Kept kept) throws IOException {
+        return PersistenceProvider.load()
+                .openJournal(
+                        new InMemoryPartitionStore(PARTITIONS),
+                        disk,
+                        new MapJournal.Settings(DIR, Sync.ALWAYS, 2_000),
+                        PARTITIONS,
+                        kept,
+                        Runnable::run,
+                        () -> 1_000L);
+    }
+
+    @Test
     void snapshotsReplaceTheJournals(@TempDir Path dir) throws IOException {
         Deque<Runnable> tasks = new ArrayDeque<>();
         try (MapJournal store = open(FileDisk.INSTANCE, dir, Sync.INTERVAL, 2_000, tasks)) {
