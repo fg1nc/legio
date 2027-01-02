@@ -15,7 +15,7 @@ import java.time.Duration;
  * @param rpcTimeout       how long a leader waits for the answer to one request to a follower
  * @param batchBytes       most bytes of entries in one request (one entry at least)
  * @param chunkBytes       bytes of snapshot in one request
- * @param snapshotEntries  applied entries after which a group takes a snapshot and cuts its log
+ * @param snapshotEntries  maximum applied entries between snapshots, also subject to a byte threshold
  * @param operationTimeout how long a {@code submit} or a {@code query} may take before it fails
  * @param bootSettle       how long the members proposing the same initial CP members must keep doing
  *                         so before they form the groups

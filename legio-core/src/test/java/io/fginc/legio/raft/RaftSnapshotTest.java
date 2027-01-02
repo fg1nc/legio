@@ -115,6 +115,59 @@ class RaftSnapshotTest {
     }
 
     @Test
+    void aFullWindowOfAppliedBytesTriggersBeforeTheEntryLimitEvenWhileEncoding() {
+        RaftNode follower = new RaftNode("g", service, Counter::new, RaftStorage.memory());
+        follower.boot("boot", PEERS);
+        LogEntry large = RaftLogTest.command(1, 16 * 1024 * 1024 - LogEntry.OVERHEAD);
+        try {
+            assertTrue(follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 0, 0, List.of(large), 0, 0))
+                    .success());
+            drain();
+            assertEquals(0, captures, "uncommitted bytes do not count");
+            assertTrue(follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 1, 1, List.of(), 1, 0))
+                    .success());
+            assertEquals(1, captures);
+            assertTrue(follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 1, 1, List.of(large), 2, 0))
+                    .success());
+            assertEquals(1, captures);
+            drain();
+            assertEquals(2, encodings);
+            assertEquals(2, follower.snapshotIndex());
+            assertEquals(1, follower.logBase(), "only one of these entries fits in the catch-up log");
+
+            assertTrue(
+                    follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 2, 1, List.of(command(1, 1)), 3, 0))
+                            .success());
+            drain();
+            assertEquals(2, captures, "published bytes do not count twice");
+        } finally {
+            follower.close();
+        }
+    }
+
+    @Test
+    void installationResetsTheByteCountAndUsesTheLargerSnapshotAsItsNextBudget() {
+        RaftNode follower = new RaftNode("g", service, Counter::new, RaftStorage.memory());
+        follower.boot("boot", PEERS);
+        int window = 16 * 1024 * 1024;
+        LogEntry large = RaftLogTest.command(1, window - LogEntry.OVERHEAD);
+        try {
+            assertTrue(follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 0, 0, List.of(large), 1, 0))
+                    .success());
+            assertEquals(1, captures);
+            follower.onSnapshot(
+                    new SnapshotRequest("g", "boot", A.id(), B, 1, 2, 1, 0, PEERS, 0, new byte[window + 1], true));
+            assertTrue(follower.onAppend(new AppendRequest("g", "boot", A.id(), B, 1, 2, 1, List.of(large), 3, 0))
+                    .success());
+            drain();
+            assertEquals(2, follower.snapshotIndex());
+            assertEquals(1, captures, "the new snapshot is one byte larger than the applied entry");
+        } finally {
+            follower.close();
+        }
+    }
+
+    @Test
     void encodingRunsOutsideTheMonitor() {
         start();
         drain();

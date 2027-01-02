@@ -14,7 +14,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.fginc.legio.internal.store.FileDisk;
 import io.fginc.legio.sim.SimDisk;
 import io.fginc.legio.spi.StorageDisk;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -23,6 +26,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.SplittableRandom;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.CRC32;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -95,6 +99,42 @@ class RaftStorageTest {
         assertEquals(List.of(A, B, C), state.snapshot().peers());
         assertArrayEquals(new byte[] {7, 8}, state.snapshot().data());
         assertEquals(List.of(entry(1, 3), entry(1, 4), entry(2, 5)), state.entries());
+    }
+
+    @Test
+    void aStreamedSnapshotIsStillOneRecordWithItsOriginalLengthAndChecksum() throws IOException {
+        Path group = dir.resolve("g");
+        List<Peer> voters = List.of(A, B, C);
+        for (int size : new int[] {0, 1024 * 1024, 2 * 1024 * 1024 + 19}) {
+            byte[] data = new byte[size];
+            new SplittableRandom(size).nextBytes(data);
+            try (DiskRaftStorage storage = new DiskRaftStorage(FileDisk.INSTANCE, group)) {
+                storage.load();
+                storage.saveSnapshot(new RaftStorage.Snapshot(3, 2, 1003, voters, data), List.of(entry(2, 4)));
+            }
+
+            // Serialize the previous one-piece format independently of the storage writer.
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            DataOutputStream out = new DataOutputStream(bytes);
+            out.writeLong(3);
+            out.writeLong(2);
+            out.writeLong(1003);
+            Peer.writeAll(out, voters);
+            out.writeInt(data.length);
+            out.write(data);
+            byte[] payload = bytes.toByteArray();
+            CRC32 crc = new CRC32();
+            crc.update(payload);
+            byte[] expected = ByteBuffer.allocate(8 + payload.length)
+                    .putInt(payload.length)
+                    .putInt((int) crc.getValue())
+                    .put(payload)
+                    .array();
+            assertArrayEquals(expected, Files.readAllBytes(group.resolve("snapshot")));
+            var stored = reopen(group);
+            assertArrayEquals(data, stored.snapshot().data());
+            assertEquals(List.of(entry(2, 4)), stored.entries());
+        }
     }
 
     @Test
