@@ -854,8 +854,8 @@ class WebConsoleTest {
             assertEquals("true k", browser.eval(inUse("window.field.value")));
 
             browser.navigate(local + "/#streams");
-            browser.await("!!document.querySelector('main .toolbar input')", "true"::equals);
-            use(browser, "main .toolbar input");
+            browser.await("!!document.querySelector('main .flow-form input')", "true"::equals);
+            use(browser, "main .flow-form input");
             browser.call("Input.insertText", "{\"text\":\"orders\"}");
             redrawn(browser, "main section p");
             assertEquals("true orders", browser.eval(inUse("window.field.value")));
@@ -1520,7 +1520,7 @@ class WebConsoleTest {
         assertEquals("2", browser.eval("document.querySelectorAll('.member-table .oi-database').length"));
         assertEquals("1", browser.eval("document.querySelectorAll('.member-table .oi-feather').length"));
         browser.eval("location.hash = '#network'");
-        browser.await("document.querySelector('.network')?.innerText.includes('Console · Lite')", "true"::equals);
+        browser.await("document.querySelector('.network')?.innerText.includes('Console · lite')", "true"::equals);
         browser.eval("location.hash = '#events'");
         browser.await("document.querySelector('.event-log')?.innerText.includes('Début')", "true"::equals);
         // The filter is applied while typing and kept in the address; clearing it brings the lines back.
