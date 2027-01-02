@@ -28,7 +28,7 @@ Quatre garanties accompagnent cette règle.
 
 ## Fonctions livrées
 
-La [bêta publique 0.10.0](CHANGELOG.fr.md#0100) inclut les fonctions suivantes.
+La [bêta publique 0.11.0](CHANGELOG.fr.md#0110) inclut les fonctions suivantes.
 
 | Fonction | Community | Modules |
 | --- | :---: | --- |

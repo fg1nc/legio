@@ -28,7 +28,7 @@ Four guarantees come with this rule.
 
 ## Features delivered
 
-The [public beta 0.10.0](CHANGELOG.md#0100) includes the following features.
+The [public beta 0.11.0](CHANGELOG.md#0110) includes the following features.
 
 | Feature | Community | Modules |
 | --- | :---: | --- |

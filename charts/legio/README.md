@@ -71,7 +71,7 @@ Increase it with the volume of data per node.
 
 ## Change the Legio version
 
-Two versions with different protocols do not share a cluster, like 0.9.0 and 0.10.0. A plain `helm upgrade` to
+Two versions with different protocols do not share a cluster, like 0.10.0 and 0.11.0. A plain `helm upgrade` to
 the other image then stops at the first pod: it does not start, and the others keep their version and their data. Follow the
 [upgrade page](../../docs/guides/upgrade.md#upgrade), which first deletes the StatefulSet and keeps the volumes.
 

@@ -4,10 +4,13 @@
 
 [Français](CHANGELOG.fr.md)
 
-## 0.11.0-RC1
+## 0.11.0
 
 ### Before you upgrade
 
+- Without access control, `legio-server` now listens on `127.0.0.1` by default.
+  Check [remote clients and probes](guides/upgrade.md#the-http-api-without-access-control)
+  before upgrading. The Legio Docker image and Helm chart keep their existing binding.
 - Rename HTTP clients and JDBC readers called `anonymous`, `unauthenticated` or `audit`, and JDBC
   readers called `operator`.
   These names are reserved for the audit log. Use at least 16 characters for embedded JDBC

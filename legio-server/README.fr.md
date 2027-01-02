@@ -30,7 +30,7 @@ docker compose -f docker/compose.yaml up -d           # trois nœuds, avec ce se
 ```
 
 Pour télécharger le serveur de la bêta publique, utilisez
-`docker pull ghcr.io/fg1nc/legio:0.10.0`. L’image fonctionne sous Linux amd64 et arm64.
+`docker pull ghcr.io/fg1nc/legio:0.11.0`. L’image fonctionne sous Linux amd64 et arm64.
 Pour un déploiement reproductible, épinglez le digest indiqué dans les
 [notes de version](https://github.com/fg1nc/legio/releases).
 

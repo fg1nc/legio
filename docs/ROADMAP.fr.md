@@ -4,9 +4,10 @@
 
 [English](ROADMAP.md)
 
-La [version 0.10.0](CHANGELOG.fr.md#0100) est la deuxième bêta publique.
-Le [journal des versions](CHANGELOG.fr.md) décrit les fonctions livrées.
-Le [jalon 0.10.0](https://github.com/fg1nc/legio/milestone/2) regroupe ses travaux.
+La [version 0.11.0](CHANGELOG.fr.md#0110) est la troisième bêta publique.
+Elle ajoute les flux de modifications des maps, la reprise depuis un point de sauvegarde,
+les [workflows YAML](https://github.com/fg1nc/legio/issues/241) et l’accès JDBC.
+Le [jalon 0.11.0](https://github.com/fg1nc/legio/milestone/3) regroupe ces travaux.
 
 ## Prochaines versions
 
@@ -15,7 +16,6 @@ Chaque version renvoie à son jalon GitHub, où les issues indiquent l’avancem
 
 | Version | Objectif |
 | --- | --- |
-| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Traiter les modifications des maps en continu, reprendre un flux à partir d’un point de sauvegarde, décrire un workflow dans un [fichier YAML](https://github.com/fg1nc/legio/issues/241), consulter l’historique des workflows et [lire et écrire par JDBC](https://github.com/fg1nc/legio/issues/248). |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Sauvegarder les maps sans interrompre les écritures et restaurer les arborescences de fichiers. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Expliquer les plans SQL et traiter des jeux de données qui dépassent la mémoire d’un membre. |
 | [0.14.0](https://github.com/fg1nc/legio/milestone/6) | Connecter les utilisateurs avec OIDC, gérer la rotation des clés et signer les artefacts. |
@@ -36,10 +36,9 @@ du membre chargé de la capture. La console permet de [diagnostiquer le retard](
 ## Workflows
 
 Depuis la 0.10.0, un [workflow Java](guides/workflows.fr.md) peut enchaîner des étapes Batch,
-Dataset et export, puis reprendre après une panne. La 0.11.0 vise le
+Dataset et export, puis reprendre après une panne. La 0.11.0 ajoute le
 [suivi des exécutions](https://github.com/fg1nc/legio/issues/14) dans la console et par API.
-Un opérateur pourra comparer deux exécutions et revoir un incident sans relancer le calcul.
-Un lecteur interrompu devra pouvoir reprendre la collecte dans la fenêtre de conservation locale.
+Un opérateur peut comparer deux exécutions et revoir un incident sans relancer le calcul.
 
 La suite du [programme Workflow](https://github.com/fg1nc/legio/issues/2) reste sans version cible.
 Après le fichier YAML de la 0.11.0 viendront les
