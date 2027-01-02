@@ -366,7 +366,7 @@ public final class HttpApi implements AutoCloseable {
                 Http.sendBytes(ex, 200, body, "text/plain; version=0.0.4; charset=utf-8");
             }
         });
-        var audit = new AdminAudit(legio, security.audit(), security.operations());
+        var audit = new AdminAudit(legio, security);
         var levels = new LogLevels();
         guarded(server, security, guard, "/cluster/logs", ex -> levels.handle(legio, ex))
                 .getFilters()

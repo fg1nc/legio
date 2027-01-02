@@ -196,7 +196,8 @@ final class Extensions implements AutoCloseable {
         sinks.keySet().forEach(name -> failures.put(name, new AuditFailures(name)));
         requests.keySet().forEach(name -> failures.computeIfAbsent(name, AuditFailures::new));
         Optional<AuditSink> extra = requests.isEmpty() ? Optional.empty() : Optional.of(new Sinks(requests, failures));
-        return new HttpSecurity(own.tls(), authenticator, own.allowedHosts(), new Sinks(sinks, failures), extra);
+        return new HttpSecurity(
+                own.tls(), authenticator, own.allowedHosts(), new Sinks(sinks, failures), extra, own.logOperations());
     }
 
     /** Whether an extension recognizes callers. */

@@ -12,6 +12,16 @@ import org.slf4j.LoggerFactory;
 
 class LogLevelsTest {
     @Test
+    void commandLineOverridesOperationLogging() {
+        var env = Map.of("LEGIO_LOG_OPERATIONS", "false");
+        var enabled = ServerCommandLine.parse(List.of("--log-operations"), env).environment();
+        assertEquals(true, HttpSecurity.fromEnvironment(enabled).logOperations());
+        var disabled = ServerCommandLine.parse(List.of("--log-operations=false"), enabled)
+                .environment();
+        assertEquals(false, HttpSecurity.fromEnvironment(disabled).logOperations());
+    }
+
+    @Test
     void startup() {
         assertEquals(Level.INFO, LogLevels.initial(Map.of()));
         var env = Map.of("LEGIO_LOG_LEVEL", "warn");

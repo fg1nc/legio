@@ -118,6 +118,10 @@ final class ServerCommandLine {
             Setting.text("JDBC_MAX_ROWS", "<rows>", JDBC, "Maximum rows per query (default: 100000)"),
             Setting.text("LOG_DIR", "<directory>", Setting.OUTPUT, "Local log directory (default: disabled)"),
             Setting.text("LOG_FILE_BYTES", "<bytes>", Setting.OUTPUT, "Combined log files budget (default: 104857600)"),
+            Setting.bool(
+                    "LOG_OPERATIONS",
+                    Setting.OUTPUT,
+                    "Log HTTP and JDBC data and compute requests at INFO (default: false)"),
             Setting.text("LOG_BUFFER", "<bytes>", Setting.OUTPUT, "Recent log bytes (default: 5242880, 0 disables)"),
             Setting.choice(
                     "LOG_COLOR",

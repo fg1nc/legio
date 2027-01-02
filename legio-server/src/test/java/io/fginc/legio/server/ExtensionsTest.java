@@ -6,20 +6,27 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.fginc.legio.ClusterExecutor;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.Mandatum;
 import io.fginc.legio.TaskContext;
+import io.fginc.legio.jdbc.server.JdbcOperation;
 import io.fginc.legio.server.spi.Access;
 import io.fginc.legio.server.spi.AdminAction;
 import io.fginc.legio.server.spi.AuditSink;
 import io.fginc.legio.server.spi.ServerExtension;
 import io.fginc.legio.server.spi.SignIn;
+import java.net.InetAddress;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +44,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.slf4j.LoggerFactory;
 
 /** Who enters, and with which rights, when extensions work, fail or are missing. */
 @Timeout(60)
@@ -428,6 +436,88 @@ class ExtensionsTest {
             assertEquals(1, observer.closed);
             assertTrue(jobs.submit("after-close", new Echo("done")));
             assertEquals(2, events.size());
+        }
+    }
+
+    @Test
+    void localOperationLoggingRequiresAnExplicitBoolean() {
+        assertThrows(
+                IllegalArgumentException.class,
+                () -> HttpSecurity.fromEnvironment(Map.of("LEGIO_LOG_OPERATIONS", "sometimes")));
+    }
+
+    @Test
+    void localOperationLogsExcludeTargetsAndLeaveHistoryAndExtensionsAlone() throws Exception {
+        var logger = (Logger) LoggerFactory.getLogger(OperationAudit.class);
+        var previous = logger.getLevel();
+        var events = new ListAppender<ILoggingEvent>();
+        events.start();
+        logger.addAppender(events);
+        logger.setLevel(Level.INFO);
+        try {
+            var sample = new Sample("sample");
+            var received = new CopyOnWriteArrayList<AdminAction>();
+            sample.operations = received::add;
+            for (var settings : List.of(Map.<String, String>of(), Map.of("LEGIO_LOG_OPERATIONS", "false"))) {
+                serve(extensions("sample", sample), settings, api -> {
+                    assertEquals(404, status(api, "GET", "/maps/private-log-map/private-none"));
+                    assertEquals("[]", api.audit().snapshot());
+                });
+            }
+            assertEquals(2, received.size());
+            assertTrue(events.list.isEmpty());
+            serve(extensions(""), Map.of("LEGIO_LOG_OPERATIONS", "true", "LEGIO_HTTP_TOKEN", TOKEN), api -> {
+                assertEquals(
+                        201,
+                        status(
+                                api,
+                                "PUT",
+                                "/v1/maps/private-log-map/entries/private-item",
+                                "Authorization",
+                                "Bearer " + TOKEN));
+                assertEquals("[]", api.audit().snapshot());
+            });
+            assertEquals(1, events.list.size());
+            serve(
+                    extensions("sample", sample),
+                    Map.of("LEGIO_LOG_OPERATIONS", "true", "LEGIO_HTTP_CLIENTS", "viewer:" + READER + ":read=prices"),
+                    api -> {
+                        assertEquals(
+                                403,
+                                status(
+                                        api,
+                                        "POST",
+                                        "/compute/submit?id=private-id",
+                                        "Authorization",
+                                        "Bearer " + READER));
+                        api.audit()
+                                .jdbc(new JdbcOperation(
+                                        Instant.EPOCH,
+                                        InetAddress.getLoopbackAddress(),
+                                        Optional.of("reader"),
+                                        JdbcOperation.Kind.READ,
+                                        List.of("private-table"),
+                                        JdbcOperation.Outcome.ACCEPTED,
+                                        200));
+                        assertEquals("[]", api.audit().snapshot());
+                    });
+            assertEquals(4, received.size());
+            var lines =
+                    events.list.stream().map(ILoggingEvent::getFormattedMessage).toList();
+            assertEquals(3, lines.size());
+            assertTrue(lines.get(0).contains("data.map.write"));
+            assertTrue(lines.get(1).contains("compute.submit"));
+            assertTrue(lines.get(1).contains("refused"));
+            assertTrue(lines.get(1).contains("viewer"));
+            assertTrue(lines.get(2).contains("data.sql.read"));
+            assertTrue(lines.get(2).contains("reader"));
+            for (String secret : List.of("private-", TOKEN, READER, "target")) {
+                assertFalse(lines.toString().contains(secret));
+            }
+        } finally {
+            logger.detachAppender(events);
+            logger.setLevel(previous);
+            events.stop();
         }
     }
 
