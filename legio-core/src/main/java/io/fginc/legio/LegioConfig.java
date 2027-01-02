@@ -2136,12 +2136,11 @@ public final class LegioConfig {
             return this;
         }
 
-        /// Applied entries of a CP group's Raft log that trigger a snapshot of its state, after which the
-        /// log is cut (default 10,000). A member that lags behind the cut receives the snapshot. Lower
-        /// keeps less log in memory and on disk; higher snapshots less often, which matters for large
-        /// states.
+        /// A CP group takes a snapshot and cuts its Raft log when it has applied this many entries
+        /// (default 10,000) or their encoded size reaches the larger of 16 MiB and the last snapshot's
+        /// size, whichever happens first. A member that lags behind the cut receives the snapshot.
         ///
-        /// @param entries log entries between Raft snapshots
+        /// @param entries applied log entry threshold for Raft snapshots
         /// @return this builder for chaining
         public Builder cpSnapshotEntries(int entries) {
             if (entries < 1) throw new IllegalArgumentException("cpSnapshotEntries must be positive");

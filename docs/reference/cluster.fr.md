@@ -329,8 +329,10 @@ ne prend la place d’un votant perdu. Les règles suivantes décrivent le mode 
   groupe sur ce membre, pour de bon : il ne vote plus, n'accuse plus, ne mène plus, son rôle dans
   `legio.cp().groups()` devient `FAILED` et le journal dit pourquoi (niveau ERROR). Les autres membres
   CP continuent sans lui ; réparer le disque, puis redémarrer le membre.
-- **Snapshots.** Toutes les `LEGIO_CP_SNAPSHOT_ENTRIES` entrées, un groupe prend un snapshot de son
-  état et coupe son journal ; un membre en retard le reçoit par morceaux de 64 Kio.
+- **Snapshots.** Un groupe prend un snapshot et coupe son journal dès qu’il a appliqué
+  `LEGIO_CP_SNAPSHOT_ENTRIES` entrées ou que leur taille encodée atteint le seuil en octets.
+  Ce seuil vaut 16 Mio ou la taille de l’état du dernier snapshot si elle est supérieure. Un membre trop en retard
+  pour lire les entrées conservées reçoit le snapshot par morceaux de 64 Kio.
 
 Démo : `./gradlew demo -Pdemo=cp-raft`.
 

@@ -3220,16 +3220,25 @@ commandes et les instantanés. `RaftNode` gère les élections et le journal.
   ajout au journal, jamais deux en cours. Toutes les secondes, le leader retire un membre CP parti
   pour de bon (mort ou parti dans l'appartenance, ou republié avec un autre raft id), puis ajoute le
   premier candidat qui n'est pas membre CP.
-- **Snapshots.** Dès que `cpSnapshotEntries` entrées ont été appliquées depuis le dernier snapshot,
-  la machine fige son état sous le moniteur du groupe. Elle copie les structures mutables et partage
+- **Snapshots.** Après chaque lot, le groupe vérifie le nombre et la taille des entrées appliquées
+  depuis le dernier snapshot. Il compte les données et 21 octets de métadonnées par entrée,
+  hors en-têtes du stockage sur disque. Le premier seuil atteint déclenche un snapshot.
+  Le seuil en nombre vaut `cpSnapshotEntries`. Le seuil en octets est le plus élevé entre 16 Mio et
+  la taille de l’état encodé du snapshot précédent. Un état volumineux peut ainsi recevoir davantage de
+  changements avant que le seuil en octets soit atteint.
+  La machine fige son état sous le moniteur du groupe. Elle copie les structures mutables et partage
   les tableaux d’octets immuables. Le coût de cette étape dépend du nombre d’éléments. Une tâche
   encode ensuite cet état hors du moniteur. Un seul snapshot local par groupe peut être en cours,
   écriture comprise. Le journal conserve les entrées reçues entre-temps. Si le seuil a de nouveau
   été franchi, le groupe prend alors un seul snapshot à l’index le plus récent. Si un snapshot
   distant plus récent a été installé, le groupe écarte le résultat local. Sinon, il conserve le
   suffixe du journal tel qu’il est au moment de publier le snapshot.
-  Le journal en mémoire garde en plus `cpSnapshotEntries` entrées avant le snapshot et, sur le
-  leader, celles qui suivent un snapshot qu'il envoie encore à un suiveur qui répond.
+  Sur disque, le groupe calcule un seul CRC sur les métadonnées et l’état encodé. Il écrit l’en-tête
+  et les métadonnées, puis l’état par tranches de 1 Mio au plus depuis le tableau d’octets. Il
+  synchronise le fichier avant de remplacer le snapshot précédent, puis réécrit le suffixe du journal.
+  Le journal en mémoire garde aussi les dernières entrées couvertes par le snapshot dans la limite
+  des deux seuils. Le leader conserve en plus les entrées nécessaires pour finir de transférer
+  un ancien snapshot à un suiveur qui répond.
   Un suiveur un peu en retard rattrape donc par `AppendRequest`. Un suiveur trop en retard reçoit
   `SnapshotRequest` par morceaux de 64 Kio, et le transfert va au bout du snapshot par lequel il a
   commencé, même si le leader en prend un plus récent entre-temps. Le suiveur refuse un snapshot

@@ -3217,16 +3217,24 @@ commands and the snapshots. `RaftNode` handles the elections and the log.
   added to the log, never two in progress. Every second, the leader removes a CP member that has gone
   for good (dead or left in the membership, or published again with another raft id), then adds the
   first candidate that is not a CP member.
-- **Snapshots.** As soon as `cpSnapshotEntries` entries have been applied since the last snapshot,
-  the machine freezes its state under the monitor of the group. It copies the mutable structures and shares
+- **Snapshots.** After applying a batch, the group checks the number and encoded size of entries
+  applied since its last snapshot. Each entry contributes its data and 21 bytes of metadata, excluding
+  disk framing. The first threshold reached triggers a snapshot. The count threshold is
+  `cpSnapshotEntries` and the size threshold is the larger of 16 MiB and the previous snapshot's
+  encoded state size. This lets a large state absorb more changes before a size-triggered snapshot.
+  The machine freezes its state under the monitor of the group. It copies the mutable structures and shares
   the immutable byte arrays. The cost of this step depends on the number of elements. A task
   then encodes this state outside the monitor. Only one local snapshot per group can be in progress,
   writing included. The log keeps the entries received in the meantime. If the threshold has
   been crossed again, the group then takes a single snapshot at the most recent index. If a more recent
   remote snapshot has been installed, the group discards the local result. Otherwise, it keeps the
   suffix of the log as it is at the time the snapshot is published.
-  The in-memory log also keeps `cpSnapshotEntries` entries before the snapshot and, on the
-  leader, those that follow a snapshot it is still sending to a follower that answers.
+  On disk, the group computes one CRC over the metadata and the encoded state. It writes the
+  header and metadata followed by slices of at most 1 MiB from the state array. It syncs the file
+  before replacing the previous snapshot, then rewrites the log suffix.
+  The in-memory log also keeps the most recent entries through the snapshot index within both
+  thresholds. The leader keeps any further entries needed to finish sending an older snapshot
+  to a responsive follower.
   A follower that is slightly behind therefore catches up through `AppendRequest`. A follower that is too far behind receives
   `SnapshotRequest` in pieces of 64 KiB, and the transfer completes the snapshot with which it
   started, even if the leader takes a more recent one in the meantime. The follower refuses a snapshot

@@ -43,7 +43,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_CP_MEMBERS` | `0` | CP members of the [CP mode](cluster.md#cp-mode-raft): 0 (off) or at least 3, preferably odd; the same on all members |
 | `LEGIO_CP_VOTERS` | none | Fixed CP voters, instead of `LEGIO_CP_MEMBERS`: at least three `LEGIO_NODE_ID` separated by commas (`legio-0,legio-1,legio-2`), the same list on all members. On `legio-server`, also allows [batches to resume](../../legio-batch/README.md#resume-a-batch-on-another-coordinator) |
 | `LEGIO_CP_SESSION_TTL_MS` | `30000` | Lifetime of a member’s CP session after its last sign of life; when it ends, its CP locks and permits are released |
-| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Applied entries of a Raft group before it takes a snapshot and truncates its log |
+| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Applied Raft entry threshold for a [snapshot](cluster.md#cp-mode-raft). The byte threshold can trigger one earlier |
 | `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | none | Where the node runs: zone, rack, machine. The copies of a partition go to different hosts, then racks and zones (see [Topology](cluster.md#topology)); taken into account when all data members declare one |
 | `LEGIO_PROBE_INTERVAL_MS` | `1000` | Probe period: each node pings one member per period |
 | `LEGIO_PROBE_TIMEOUT_MS` | `500` | Wait for a reply to the ping before asking others; shorter than the period |

@@ -43,7 +43,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_CP_MEMBERS` | `0` | Membres CP du [mode CP](cluster.fr.md#mode-cp-raft) : 0 (coupé) ou au moins 3, de préférence impair ; le même sur tous les membres |
 | `LEGIO_CP_VOTERS` | aucun | Votants CP fixes, à la place de `LEGIO_CP_MEMBERS` : au moins trois `LEGIO_NODE_ID` séparés par des virgules (`legio-0,legio-1,legio-2`), la même liste sur tous les membres. Sur `legio-server`, permet aussi la [reprise des lots](../../legio-batch/README.fr.md#reprendre-un-lot-sur-un-autre-coordinateur) |
 | `LEGIO_CP_SESSION_TTL_MS` | `30000` | Durée de vie de la session CP d'un membre après son dernier signe de vie ; à son terme, ses verrous et permis CP sont libérés |
-| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Entrées appliquées d'un groupe Raft avant qu'il prenne un snapshot et coupe son journal |
+| `LEGIO_CP_SNAPSHOT_ENTRIES` | `10000` | Nombre d’entrées Raft appliquées qui déclenche un [snapshot](cluster.fr.md#mode-cp-raft). Le seuil en octets peut le déclencher plus tôt |
 | `LEGIO_ZONE`, `LEGIO_RACK`, `LEGIO_HOST` | aucun | Où tourne le nœud : zone, baie, machine. Les copies d'une partition vont sur des hôtes, puis des baies et des zones différents (voir [Topologie](cluster.fr.md#topologie)) ; pris en compte quand tous les membres de données en déclarent une |
 | `LEGIO_PROBE_INTERVAL_MS` | `1000` | Période de sondage : chaque nœud ping un membre par période |
 | `LEGIO_PROBE_TIMEOUT_MS` | `500` | Attente d'une réponse au ping avant de demander à d'autres ; inférieure à la période |

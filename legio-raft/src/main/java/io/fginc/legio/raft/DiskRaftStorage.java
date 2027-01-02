@@ -54,6 +54,9 @@ final class DiskRaftStorage implements RaftStorage {
     private static final String LOG = "log";
     private static final String TEMP = ".tmp";
 
+    // Bound the temporary native buffer used by FileChannel for a heap buffer.
+    private static final int WRITE_BYTES = 1024 * 1024;
+
     private static final byte ENTRY = 1;
     private static final byte TRUNCATE = 2;
 
@@ -159,7 +162,7 @@ final class DiskRaftStorage implements RaftStorage {
         if (votedFor != null) {
             out.writeUTF(votedFor);
         }
-        replace(VOTE, bytes.toByteArray());
+        replace(VOTE, bytes.toByteArray(), new byte[0]);
     }
 
     @Override
@@ -193,15 +196,14 @@ final class DiskRaftStorage implements RaftStorage {
 
     @Override
     public synchronized void saveSnapshot(Snapshot snapshot, List<LogEntry> kept) throws IOException {
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(snapshot.data().length + 256);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         DataOutputStream out = new DataOutputStream(bytes);
         out.writeLong(snapshot.index());
         out.writeLong(snapshot.term());
         out.writeLong(snapshot.time());
         Peer.writeAll(out, snapshot.peers());
         out.writeInt(snapshot.data().length);
-        out.write(snapshot.data());
-        replace(SNAPSHOT, bytes.toByteArray());
+        replace(SNAPSHOT, bytes.toByteArray(), snapshot.data());
         rewriteLog(snapshot.index() + 1, kept);
     }
 
@@ -242,11 +244,28 @@ final class DiskRaftStorage implements RaftStorage {
         log = disk.append(dir.resolve(LOG));
     }
 
-    /** Replaces the file {@code name} by one record of {@code payload}, durably. */
-    private void replace(String name, byte[] payload) throws IOException {
+    /** One record, as in {@link #frame}, without collecting the snapshot into another array. */
+    private void replace(String name, byte[] prefix, byte[] data) throws IOException {
+        // The reader must still be able to load the complete record into one array.
+        if (data.length > Integer.MAX_VALUE - 16 - 8 - prefix.length) {
+            throw new IOException("Raft " + name + " too large for a single record");
+        }
+        CRC32 crc = new CRC32();
+        crc.update(prefix);
+        crc.update(data);
+        ByteBuffer header = ByteBuffer.allocate(8 + prefix.length);
+        header.putInt(prefix.length + data.length)
+                .putInt((int) crc.getValue())
+                .put(prefix)
+                .flip();
         Path temp = dir.resolve(name + TEMP);
         try (JournalDisk.AppendFile file = disk.create(temp)) {
-            file.append(frame(payload));
+            file.append(header);
+            for (int offset = 0; offset < data.length; ) {
+                int length = Math.min(WRITE_BYTES, data.length - offset);
+                file.append(ByteBuffer.wrap(data, offset, length));
+                offset += length;
+            }
             file.force();
         }
         disk.move(temp, dir.resolve(name));

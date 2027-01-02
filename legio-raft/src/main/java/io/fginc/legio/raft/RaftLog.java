@@ -89,6 +89,18 @@ final class RaftLog {
         return out;
     }
 
+    /** Last index to discard so the entries through {@code index} fit both retention limits. */
+    long retainedBase(long index, int maxEntries, long maxBytes) {
+        long first = Math.max(snapshotIndex, index - maxEntries);
+        long base = index;
+        while (base > first) {
+            maxBytes -= get(base).size();
+            if (maxBytes < 0) break;
+            base--;
+        }
+        return base;
+    }
+
     /** The entries after {@code index}, for a storage that rewrites its log. */
     List<LogEntry> after(long index) {
         return List.copyOf(entries.subList((int) (Math.max(index, snapshotIndex) - snapshotIndex), entries.size()));

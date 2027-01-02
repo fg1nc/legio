@@ -39,6 +39,10 @@
 
 ### Flux, reprise et exploitation
 
+- Raft écrit chaque snapshot par tranches et évite trois copies supplémentaires de l’état encodé.
+  Les groupes qui reçoivent des commandes volumineuses peuvent désormais
+  [prendre un snapshot](reference/cluster.fr.md#mode-cp-raft) avant d’atteindre `LEGIO_CP_SNAPSHOT_ENTRIES`.
+  Le format sur disque reste identique.
 - À l’arrêt d’un flux, le membre conserve les fichiers `.pending` si le dernier renommage échoue.
   Si le balayage précède le message d’arrêt, il vérifie les checkpoints complets avant le nettoyage.
 - Après dix échecs d’authentification HTTP consécutifs, le serveur répond 429 pendant

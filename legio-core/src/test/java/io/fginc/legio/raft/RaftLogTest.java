@@ -62,6 +62,18 @@ class RaftLogTest {
     }
 
     @Test
+    void aCatchUpWindowRespectsBothBudgetsAndTheExistingBase() {
+        RaftLog log = new RaftLog(List.of(A, B, C));
+        for (int i = 0; i < 5; i++) log.append(command(1, 100));
+        int one = log.get(1).size();
+        assertEquals(3, log.retainedBase(4, 1, 3 * one));
+        assertEquals(2, log.retainedBase(4, 3, 2 * one));
+        assertEquals(4, log.retainedBase(4, 3, one - 1));
+        log.compact(3, 1, 0, log.peersAt(3));
+        assertEquals(3, log.retainedBase(4, 3, 3 * one));
+    }
+
+    @Test
     void compactionKeepsTheEntriesAfterTheSnapshotAndTheirConfigurations() {
         RaftLog log = new RaftLog(List.of(A, B, C));
         log.append(command(1, 1));

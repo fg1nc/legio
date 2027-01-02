@@ -51,6 +51,9 @@ final class RaftNode implements RaftGroup {
      */
     static final long MAX_TERM = 1L << 62;
 
+    /** Let a large state amortize its next snapshot over at least its own size in log entries. */
+    private static final int MIN_SNAPSHOT_LOG_BYTES = 16 * 1024 * 1024;
+
     /** The largest snapshot a follower takes in: the largest array. */
     static final long MAX_SNAPSHOT_BYTES = Integer.MAX_VALUE - 16;
 
@@ -177,6 +180,9 @@ final class RaftNode implements RaftGroup {
 
     private long commitIndex;
     private long lastApplied;
+    /** Bytes after the published snapshot up to lastApplied, including any capture in progress. */
+    private long appliedBytes;
+
     private long electionDeadline = Long.MAX_VALUE;
     private long lastLeaderContact;
     private boolean heardFromLeader;
@@ -1254,6 +1260,7 @@ final class RaftNode implements RaftGroup {
         log.compact(req.lastIndex(), req.lastTerm(), req.lastTime(), req.peers());
         snapshot = new RaftStorage.Snapshot(req.lastIndex(), req.lastTerm(), req.lastTime(), req.peers(), data);
         lastApplied = req.lastIndex();
+        appliedBytes = 0;
         commitIndex = Math.max(commitIndex, req.lastIndex());
         LOG.log(
                 System.Logger.Level.INFO,
@@ -1292,6 +1299,7 @@ final class RaftNode implements RaftGroup {
                 }
             }
             lastApplied = index;
+            appliedBytes += e.size();
             Pending p = pending.remove(index);
             if (p != null) {
                 if (p.term() == e.term() && rejected != null) {
@@ -1351,16 +1359,23 @@ final class RaftNode implements RaftGroup {
         return new Rejected("CP group " + name + " failed to apply the command: " + ex);
     }
 
+    private int snapshotLogBytes() {
+        return Math.max(MIN_SNAPSHOT_LOG_BYTES, snapshot.data().length);
+    }
+
     /**
      * Freeze one applied state under the monitor, then encode it on the scheduler. The log
      * retains entries arriving during encoding and storage. If another threshold passes, take
      * just the latest state when this one finishes, even if no more entries arrive.
      */
     private void maybeSnapshot() {
-        if (closed || snapshotting || lastApplied - snapshot.index() < settings.snapshotEntries()) {
+        if (closed
+                || snapshotting
+                || (appliedBytes < snapshotLogBytes() && lastApplied - snapshot.index() < settings.snapshotEntries())) {
             return;
         }
         long index = lastApplied;
+        long bytes = appliedBytes;
         Supplier<byte[]> encoder;
         try {
             encoder = Objects.requireNonNull(machine().captureSnapshot());
@@ -1371,14 +1386,14 @@ final class RaftNode implements RaftGroup {
         snapshotting = true;
         later(() -> {
             try {
-                service.execute("cp-snapshot", () -> encodeSnapshot(index, encoder));
+                service.execute("cp-snapshot", () -> encodeSnapshot(index, bytes, encoder));
             } catch (RuntimeException e) {
                 finishSnapshot(index, e);
             }
         });
     }
 
-    private void encodeSnapshot(long index, Supplier<byte[]> encoder) {
+    private void encodeSnapshot(long index, long bytes, Supplier<byte[]> encoder) {
         synchronized (this) {
             if (closed) {
                 snapshotting = false;
@@ -1397,6 +1412,7 @@ final class RaftNode implements RaftGroup {
             // Even across terms the committed prefix cannot change. An installed snapshot
             // supersedes this one; otherwise read the current suffix, which may have changed.
             if (!closed && index > snapshot.index()) {
+                appliedBytes -= bytes; // preserve entries applied while encoding
                 publishSnapshot(index, data);
                 persist = storage.onDisk();
             }
@@ -1428,8 +1444,8 @@ final class RaftNode implements RaftGroup {
     }
 
     /**
-     * The storage keeps the snapshot and the entries after it; the log in memory keeps besides as
-     * many entries before it, and on the leader those after a snapshot it is still sending to a
+     * The storage keeps the snapshot and the entries after it. In memory keep one window of
+     * entries before it, and on the leader those after a snapshot it is still sending to a
      * follower that answers: a follower a little behind catches up by entries, and a transfer
      * begun ends, instead of starting over with each new snapshot.
      */
@@ -1440,7 +1456,7 @@ final class RaftNode implements RaftGroup {
         if (storage.onDisk()) {
             toWrite(new Snapshotted(snapshot, log.after(index)));
         }
-        long keep = index - settings.snapshotEntries();
+        long keep = log.retainedBase(index, settings.snapshotEntries(), snapshotLogBytes());
         if (role == Role.LEADER) {
             long now = service.now();
             for (Progress p : progress.values()) {

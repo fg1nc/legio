@@ -329,8 +329,10 @@ takes the place of a lost voter. The following rules describe the automatic mode
   group on this member, for good: it no longer votes, no longer acknowledges, no longer leads, its role in
   `legio.cp().groups()` becomes `FAILED` and the logs say why (ERROR level). The other CP
   members continue without it; repair the disk, then restart the member.
-- **Snapshots.** Every `LEGIO_CP_SNAPSHOT_ENTRIES` entries, a group takes a snapshot of its
-  state and truncates its log; a member that is behind receives it in chunks of 64 KiB.
+- **Snapshots.** A group takes a snapshot and cuts its log when it has applied
+  `LEGIO_CP_SNAPSHOT_ENTRIES` entries or their encoded size reaches the larger of 16 MiB and
+  the last snapshot’s state size, whichever happens first. A member that falls behind the
+  retained entries receives the snapshot in chunks of 64 KiB.
 
 Demo: `./gradlew demo -Pdemo=cp-raft`.
 

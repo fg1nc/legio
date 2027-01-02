@@ -39,6 +39,9 @@
 
 ### Streams, recovery and operations
 
+- Raft writes each snapshot in slices without making three more copies of its encoded state.
+  Groups with large commands can now [take snapshots](reference/cluster.md#cp-mode-raft) before reaching
+  `LEGIO_CP_SNAPSHOT_ENTRIES`. The disk format stays the same.
 - When a stream stops, the member keeps `.pending` files if the final rename fails.
   If the sweep runs before the stop message, it checks completed checkpoints before cleanup.
 - After ten HTTP authentication failures in a row, the server answers 429 for
