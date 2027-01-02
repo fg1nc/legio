@@ -15,7 +15,7 @@ près des données. Le cœur fonctionne avec un JDK 25, sans dépendance externe
 
 ![Legio Observatory, la console web servie par chaque serveur](docs/images/observatory-clair.jpg)
 
-> **Bêta publique 0.10.0.** Les API et les formats peuvent encore évoluer.
+> **Bêta publique 0.11.0.** Les API et les formats peuvent encore évoluer.
 
 ## Démarrer
 
@@ -58,7 +58,7 @@ lancez `docker compose -f quickstart.yaml down`.
 <details>
 <summary>Sans Docker</summary>
 
-Téléchargez et décompressez [legio-server et legio-console 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0).
+Téléchargez et décompressez [legio-server et legio-console 0.11.0](https://github.com/fg1nc/legio/releases/tag/v0.11.0).
 Java est inclus. Placez les [lanceurs de votre système](docs/REFERENCE.fr.md#paquets-avec-java-inclus)
 dans le `PATH` ou utilisez leur chemin complet.
 
@@ -103,11 +103,11 @@ Deux membres testent un million de points du carré unité. Avec la graine `2026
 
 ## Utiliser Legio depuis Java
 
-Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC](legio-jdbc/README.fr.md)
-en développement pour la 0.11.0. Il requiert le [service JDBC facultatif](legio-jdbc-server/README.fr.md).
+Pour interroger les maps publiées depuis DBeaver ou Java, essayez le [pilote JDBC](legio-jdbc/README.fr.md).
+Il requiert le [service JDBC facultatif](legio-jdbc-server/README.fr.md).
 Le serveur peut également autoriser les écritures par clé primaire sur les tables gérées.
 
-En 0.10.0, une application accède au cluster de deux façons.
+Une application Java peut aussi rejoindre le cluster ou appeler l’API HTTP.
 
 | Usage | Point d’entrée | Java | Dépendance |
 | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ En 0.10.0, une application accède au cluster de deux façons.
 | Contacter un serveur par HTTP sans rejoindre le cluster | [`Nuntius.connect(uri, token)`](legio-nuntius/README.fr.md) | 17+ | `io.fginc.legio:legio-nuntius` |
 
 Une fois le cluster de démarrage lancé, le client HTTP demande un JDK 17 ou plus récent et trois
-fichiers dans un dossier vide. La version 0.10.0 vient du
+fichiers dans un dossier vide. La version 0.11.0 vient du
 [dépôt Maven public](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml), sans jeton GitHub.
 
 `build.gradle.kts`
@@ -123,7 +123,7 @@ fichiers dans un dossier vide. La version 0.10.0 vient du
 ```kotlin
 plugins { application }
 repositories { maven { url = uri("https://maven.getlegio.dev") } }
-dependencies { implementation("io.fginc.legio:legio-nuntius:0.10.0") }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.11.0") }
 application { mainClass.set("Demo") }
 ```
 
@@ -170,7 +170,7 @@ Lancez `gradle run`. Le programme affiche `monde`.
     <dependency>
       <groupId>io.fginc.legio</groupId>
       <artifactId>legio-nuntius</artifactId>
-      <version>0.10.0</version>
+      <version>0.11.0</version>
     </dependency>
   </dependencies>
 </project>

@@ -669,4 +669,4 @@ Each module produces its file `build/jib-image.tar`.
 Use the same version of `ghcr.io/fg1nc/legio` and of
 `ghcr.io/fg1nc/legio-console`. Both images are published for Linux amd64 and
 arm64 and start with UID and GID 1000. For the public beta, pin
-the `0.10.0` tag on both images.
+the `0.11.0` tag on both images.

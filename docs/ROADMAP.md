@@ -4,9 +4,10 @@
 
 [Français](ROADMAP.fr.md)
 
-[Version 0.10.0](CHANGELOG.md#0100) is the second public beta.
-The [changelog](CHANGELOG.md) describes the features delivered.
-The [0.10.0 milestone](https://github.com/fg1nc/legio/milestone/2) groups its work.
+[Version 0.11.0](CHANGELOG.md#0110) is the third public beta.
+It adds map change streams, recovery from savepoints,
+[YAML workflows](https://github.com/fg1nc/legio/issues/241) and JDBC access.
+The [0.11.0 milestone](https://github.com/fg1nc/legio/milestone/3) tracks this work.
 
 ## Next versions
 
@@ -15,7 +16,6 @@ Each version links to its GitHub milestone, where the issues show the progress.
 
 | Version | Goal |
 | --- | --- |
-| [0.11.0](https://github.com/fg1nc/legio/milestone/3) | Process map changes continuously, resume a stream from a savepoint, describe a workflow in a [YAML file](https://github.com/fg1nc/legio/issues/241), consult the history of workflows and [read and write over JDBC](https://github.com/fg1nc/legio/issues/248). |
 | [0.12.0](https://github.com/fg1nc/legio/milestone/4) | Back up the maps without interrupting writes and restore file trees. |
 | [0.13.0](https://github.com/fg1nc/legio/milestone/5) | Explain SQL plans and process datasets that exceed the memory of one member. |
 | [0.14.0](https://github.com/fg1nc/legio/milestone/6) | Sign users in with OIDC, manage key rotation and sign the artifacts. |
@@ -36,10 +36,9 @@ of the member in charge of the capture. The console lets you [diagnose the lag](
 ## Workflows
 
 Since 0.10.0, a [Java workflow](guides/workflows.md) can chain Batch,
-Dataset and export steps, then resume after a failure. 0.11.0 aims at
+Dataset and export steps, then resume after a failure. 0.11.0 adds
 [run tracking](https://github.com/fg1nc/legio/issues/14) in the console and through the API.
-An operator will be able to compare two runs and review an incident without rerunning the computation.
-An interrupted reader will have to be able to resume the collection within the local retention window.
+Operators can compare two runs and review an incident without rerunning the computation.
 
 The rest of the [Workflow program](https://github.com/fg1nc/legio/issues/2) has no target version yet.
 After the YAML file of 0.11.0 come the

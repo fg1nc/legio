@@ -643,8 +643,14 @@ def mixed(old, new, work, report):
         )
         left.stop()
     cluster.start(new, "C").settled()
+
+    def elected_leader():
+        # The partitions can be safe while C still reports "-" during a CP election.
+        match = re.search(r"\bcp-structures=\w+/([ABC])(?=[,\]])", cluster["C"].ask("state")["cp"])
+        return match and match[1]
+
     for _ in range(20):  # the member that was on the old version must answer right as the leader too
-        leader = re.search(r"cp-structures=\w+/(.)", cluster["C"].ask("state")["cp"])[1]
+        leader = until("cp-structures leader seen by C", elected_leader)
         if leader == "C":
             break
         cluster.stop(leader)

@@ -4,10 +4,13 @@
 
 [English](CHANGELOG.md)
 
-## 0.11.0-RC1
+## 0.11.0
 
 ### Avant de mettre à jour
 
+- Sans contrôle d’accès, `legio-server` écoute désormais sur `127.0.0.1` par défaut.
+  Vérifiez [les clients distants et les sondes](guides/upgrade.fr.md#lapi-http-sans-contrôle-daccès)
+  avant la mise à jour. L’image Docker et le chart Helm de Legio gardent leur réglage actuel.
 - Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`, et les
   lecteurs JDBC appelés `operator`.
   Ces noms sont réservés au journal. Utilisez des mots de passe d’au moins 16 caractères

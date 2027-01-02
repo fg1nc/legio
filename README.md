@@ -15,7 +15,7 @@ The core runs on a JDK 25 with no external dependency.
 
 ![Legio Observatory, the web console served by every server](docs/images/observatory-clair.jpg)
 
-> **Public beta 0.10.0.** APIs and formats can still change. The interface of Observatory, the web console, is in French for now.
+> **Public beta 0.11.0.** APIs and formats can still change. The interface of Observatory, the web console, is in French for now.
 
 ## Get started
 
@@ -58,7 +58,7 @@ The value is still `world`: the other server held a copy. When you are done, run
 <details>
 <summary>Without Docker</summary>
 
-Download and unpack [legio-server and legio-console 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0).
+Download and unpack [legio-server and legio-console 0.11.0](https://github.com/fg1nc/legio/releases/tag/v0.11.0).
 Java is included. Put the [launchers for your system](docs/REFERENCE.md#packages-with-java-included)
 in your `PATH` or call them by their full path.
 
@@ -101,11 +101,11 @@ Two members test a million points in the unit square. With seed `2026`, 784,953 
 
 ## Use Legio from Java
 
-To query published maps from DBeaver or Java, try the [JDBC driver](legio-jdbc/README.md)
-under development for 0.11.0. It requires the [optional JDBC service](legio-jdbc-server/README.md).
+To query published maps from DBeaver or Java, try the [JDBC driver](legio-jdbc/README.md).
+It requires the [optional JDBC service](legio-jdbc-server/README.md).
 The server can also authorize writes by primary key on managed tables.
 
-The 0.10.0 release offers two ways to reach the cluster.
+Java applications can also join the cluster or call the HTTP API.
 
 | Use | Entry point | Java | Dependency |
 | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ The 0.10.0 release offers two ways to reach the cluster.
 | Call a server over HTTP without joining | [`Nuntius.connect(uri, token)`](legio-nuntius/README.md) | 17+ | `io.fginc.legio:legio-nuntius` |
 
 With the quickstart cluster running, the HTTP client needs a JDK 17 or later and three files in an
-empty folder. Version 0.10.0 comes from the
+empty folder. Version 0.11.0 comes from the
 [public Maven repository](https://maven.getlegio.dev/io/fginc/legio/legio-nuntius/maven-metadata.xml), with no GitHub token.
 
 `build.gradle.kts`
@@ -121,7 +121,7 @@ empty folder. Version 0.10.0 comes from the
 ```kotlin
 plugins { application }
 repositories { maven { url = uri("https://maven.getlegio.dev") } }
-dependencies { implementation("io.fginc.legio:legio-nuntius:0.10.0") }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.11.0") }
 application { mainClass.set("Demo") }
 ```
 
@@ -168,7 +168,7 @@ Run `gradle run`. The program prints `world`.
     <dependency>
       <groupId>io.fginc.legio</groupId>
       <artifactId>legio-nuntius</artifactId>
-      <version>0.10.0</version>
+      <version>0.11.0</version>
     </dependency>
   </dependencies>
 </project>

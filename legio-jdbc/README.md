@@ -9,7 +9,6 @@ With [legio-server](../legio-server/README.md#jdbc), enable the service directly
 The driver `io.fginc.legio:legio-jdbc` (Java 17 or later) queries a
 [member equipped with legio-jdbc-server](../legio-jdbc-server/README.md) through Apache Avatica 1.28 and Protobuf.
 The driver works on the classpath, with no Legio member, no Calcite SQL and no Dataset engine on the client side.
-These modules are in development for 0.11.0.
 
 ## Build the driver
 
@@ -26,14 +25,14 @@ Choose the command for the format you want.
 In a SQL tool, load **only the `-all.jar` JAR** or **all the JARs** of the
 `driver/` folder. Do not mix the two distributions. The `jar` task alone produces
 the driver without its dependencies. In a Gradle application, after publishing locally, add
-`mavenLocal()` and `mavenCentral()` to the repositories, then `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0-SNAPSHOT")`
+`mavenLocal()` and `mavenCentral()` to the repositories, then `runtimeOnly("io.fginc.legio:legio-jdbc:0.11.0")`
 to the dependencies. Use the version of your branch.
 
 ## IntelliJ IDEA with Database Tools
 
 1. Run `./gradlew :legio-jdbc:driverFatJar`. To start the two demo members, then run `./gradlew :legio-jdbc-server:jdbcDemo`.
 2. In **Data Sources and Drivers → Drivers**, create a driver named Legio.
-3. In **Driver Files → + → Custom JARs**, add only `legio-jdbc/build/libs/legio-jdbc-0.11.0-SNAPSHOT-all.jar`.
+3. In **Driver Files → + → Custom JARs**, add only `legio-jdbc/build/libs/legio-jdbc-0.11.0-all.jar`.
 4. Select the class `io.fginc.legio.jdbc.LegioDriver`. Create a source with this driver, **No auth** for the demo and the URL `jdbc:legio://127.0.0.1:8765`.
 5. Click **Test Connection**, then try the SELECT below with the generic SQL dialect.
 
