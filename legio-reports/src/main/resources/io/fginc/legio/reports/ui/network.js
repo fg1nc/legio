@@ -126,7 +126,7 @@ function createNetworkView(request, refresh) {
             ? h("a", { class: "console", href: consoleHref(url), title: `Voir depuis ${address} (${url})` }, address)
             : address), stateBadge(m.state)),
         h("div", { class: "net-meta" }, m.local ? h("b", {}, "Ce nœud") : null,
-          h("span", {}, memberType(m), m.lite ? " · Lite" : " · Données"), location === "-" ? null : h("span", { title: "Zone / rack / hôte" }, location)),
+          h("span", {}, memberType(m), " · ", memberRole(m)), location === "-" ? null : h("span", { title: "Zone / rack / hôte" }, location)),
         copies ? h("div", { class: "net-copies" },
           `Copies de secours · ${num(copies.here)} ici · ${num(copies.there)} chez ce pair`) : null,
         inspect.badge?.(m.uuid),

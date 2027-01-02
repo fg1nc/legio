@@ -19,10 +19,10 @@ function monitor() {
   const identity = ["legio", "lite", 123];
   const key = JSON.stringify(identity);
   cp.reset(key);
-  async function sample(data, events = []) {
+  async function sample(data, events = [], clusterScope = true) {
     await cp.refresh(async url => {
       assert.equal(url, "/api/observatory/cp");
-      return { data, clusterScope: true, events, identity, now: 10, sampledAt: 10 };
+      return { data, clusterScope, events, identity, now: 10, sampledAt: 10 };
     }, key);
     return String(cp.view());
   }
@@ -47,6 +47,23 @@ test("unavailable voters, an election and an empty lock list are distinct", asyn
   Object.assign(group, { held: 0, locks: [] });
   assert.match(await sample(data), /Aucun verrou détenu/);
   assert.doesNotMatch(cp.view(), /invoices/);
+});
+
+test("the page of a server does not call a voter it never asks unavailable", async () => {
+  const { sample } = monitor();
+  const voters = [{ uuid: "a", address: "host:1", role: "FOLLOWER", term: 2, leader: "b", commit: 4, applied: 4 },
+    { uuid: "b", address: "host:2" }];
+  const data = { sources: 1, received: 1, groups: [{ name: "cp-structures", observed: true, term: 2, leader: "b",
+    contact: "UNKNOWN", held: -1, locks: [], voters }] };
+  const server = await sample(data, [], false);
+  assert.match(server, /Quorum mesuré par le leader/);
+  assert.match(server, /host:2 Non interrogé — —/);
+  assert.doesNotMatch(server, /Indisponible|inconnu/);
+  // The console asks every voter: a silent one is unavailable, and so is the measure of the leader.
+  assert.match(await sample(data), /Quorum inconnu.*host:2 Indisponible/);
+  // The leader itself, at the start of its term.
+  voters[0].role = "LEADER";
+  assert.match(await sample(data, [], false), /Quorum inconnu/);
 });
 
 test("elections appear once and never follow a change of source", async () => {

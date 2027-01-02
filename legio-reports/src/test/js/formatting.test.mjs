@@ -30,6 +30,23 @@ test("durations carry rounded seconds across each boundary and keep small units"
   assert.equal(duration(5000, 93789000), "1 j 2 h 3 min 4 s");
 });
 
+test("a measure keeps three significant digits and never rounds its integer part away", () => {
+  const measure = vm.runInNewContext(ui("common.js") + "\nmeasure;");
+  const text = n => measure(n).replace(/\s/g, " ");
+  assert.deepEqual([13.363, 15.75, 2.884, 0.6312, 20, 0, 1234.5].map(text),
+    ["13,4", "15,8", "2,88", "0,631", "20", "0", "1 235"]);
+  assert.equal(measure(null), "?");
+});
+
+test("jobs of the same minute have different short ids", () => {
+  const shortJobId = vm.runInNewContext(ui("common.js") + "\nshortJobId;");
+  assert.equal(shortJobId("01a2d3d608c90000-paris-1"), "d608c9");
+  assert.equal(shortJobId("01a2d3d612340000-paris-1"), "d61234");
+  assert.equal(shortJobId("01a2d3d608c9001a-paris-1"), "d608c9.26");
+  assert.equal(shortJobId("13ed89fa-22d1-484c-8abc-6b1f1b85ed7c"), "13ed89fa");
+  assert.equal(shortJobId(undefined), "");
+});
+
 // WCAG relative luminance of an opaque sRGB color, including the contrast calculation's 0.05 offset.
 function luminance(hex) {
   const [r, g, b] = hex.match(/../g).map(pair => {
@@ -53,6 +70,7 @@ test("member colors, partition numbers and muted labels meet contrast thresholds
       contrast("m" + i, "panel", 3);
       contrast("m" + i + "-ink", "m" + i, 4.5);
     }
+    contrast("field", "panel", 3);
     contrast("muted", "panel", 4.5);
     contrast("muted", "tint", 4.5);
   }

@@ -326,7 +326,7 @@ const workflowMonitor = (() => {
     const nodes = w.steps.map(s => {
       const p = pos.get(s.name), now = at(w, s, t), started = s.startedAt != null && s.startedAt <= t;
       const text = s.light ? s.type : now.state === "HELD" ? "Retenue · " + HELD[now.cause]
-        : [now.state === "RUNNING" ? "En cours" : s.type ?? KIND[s.kind], !["RUNNING", "SUCCEEDED"].includes(now.state) && STEP[now.state][1].toLowerCase(), started && span(Math.min(until(w, s), t) - s.startedAt)].filter(Boolean).join(" · ");
+        : [now.state === "RUNNING" ? "En cours" : now.state === "SUCCEEDED" ? s.type ?? KIND[s.kind] : STEP[now.state][1], started && span(Math.min(until(w, s), t) - s.startedAt)].filter(Boolean).join(" · ");
       const go = () => open(w, selected === s.name ? null : s.name);
       return svg("g", { class: `node ${now.state}${s.light ? " light" : ""}${selected === s.name ? " selected" : hosts.includes(s.name) ? " host" : ""}`, id: "wf-node-" + s.name, transform: `translate(${p.x} ${p.y})`,
         tabindex: 0, role: "button", "aria-pressed": String(selected === s.name), "aria-label": `${s.name}, ${text}`,

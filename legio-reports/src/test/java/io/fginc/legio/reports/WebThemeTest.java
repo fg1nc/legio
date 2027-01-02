@@ -27,6 +27,7 @@ class WebThemeTest {
             "--ink",
             "--muted",
             "--line",
+            "--field",
             "--accent",
             "--on-accent",
             "--tint",

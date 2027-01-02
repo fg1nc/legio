@@ -38,10 +38,10 @@
 .session .oi { width: 13px; height: 13px; margin-right: 4px; vertical-align: -2px; }
 #quit { padding: 1px 8px; }
 #release {
-  display: flex; flex: none; justify-content: space-between; gap: 6px; margin-top: 6px; padding: 5px 10px;
+  display: flex; flex: none; flex-wrap: wrap; justify-content: space-between; gap: 0 6px; margin-top: 6px; padding: 5px 10px;
   border-radius: var(--radius); color: var(--side-ink); font-size: 12.5px; white-space: nowrap;
 }
-#release span { overflow: hidden; font-family: var(--mono); text-overflow: ellipsis; }
+#release span { font-family: var(--mono); letter-spacing: -.02em; }
 #release:hover { background: var(--panel); color: var(--ink); text-decoration: none; }
 #release[aria-current] { background: var(--nav); color: var(--nav-ink); }
 
@@ -158,7 +158,7 @@ dialog footer { display: flex; justify-content: flex-end; align-items: center; g
 @media (max-width: 560px) {
   input:not([type=checkbox]), select { height: 36px; font-size: 16px; }
   .acts { margin-left: 0; }
-  #nodes { max-width: 112px; }
+  #nodes { flex: 1 1 130px; max-width: 168px; }
   #live-label { display: none; }
   .live { padding: 7px; }
 }
@@ -253,7 +253,8 @@ main:has(.event-log) { display: flex; flex-direction: column; padding-bottom: 8p
 /* Flux · the observation of a key is separate from network-wide traffic. */
 .flow-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .flow-form label { display: grid; flex: 1 1 150px; gap: 4px; min-width: 0; color: var(--muted); font-size: 12.5px; }
-.flow-form :is(input, select) { color: var(--ink); width: 100%; font-size: 13.5px; }
+.flow-form :is(input, select):not([type=checkbox]) { color: var(--ink); width: 100%; font-size: 13.5px; }
+.flow-form .check { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 30px; font-size: 13.5px; }
 .flow-result, .flow-events { display: grid; gap: 10px; overflow-wrap: anywhere; }
 .flow-result .mono { white-space: pre-wrap; min-width: 0; }
 .flow-placement, .flow-graph { position: relative; }

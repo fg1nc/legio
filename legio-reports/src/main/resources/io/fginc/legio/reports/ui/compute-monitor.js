@@ -43,10 +43,10 @@ const computeMonitor = (() => {
 
   const keyOf = t => t.caller + "/" + t.generation + "/" + t.task + "/" + t.attempt + "/" + t.worker;
   const all = () => snapshot ? snapshot.workers.flatMap(w => w.tasks.map(t => ({ ...t, worker: w.uuid }))) : [];
-  const status = t => t.state === "CANCELLED" ? h("span", { class: "badge" }, "annulé") : jobBadge(t.state);
+  const status = t => jobBadge(t.state);
 
   function taskRow(t, members) {
-    const label = t.kind === "DATASET" ? shortId(t.job) : t.job.split("/").slice(1).join("/") || t.job;
+    const label = t.kind === "DATASET" ? shortJobId(t.job) : t.job.split("/").slice(1).join("/") || t.job;
     const key = keyOf(t);
     return h("tr", { class: "go" + (key === picked ? " selected" : ""), onclick: e => {
       if (e.target.closest(".filter")) return;
@@ -97,7 +97,7 @@ const computeMonitor = (() => {
       rows.length > 0 && dataTable(["Lot", "Membre", ">Indices traités", ">Indices/s", ">Erreurs par index"],
         rows.slice(first, first + pageSize).map(b => h("tr", {},
           h("td", {}, h("button", { type: "button", class: "link", title: b.job,
-            onclick: () => { selection = b.job; index = 0; render(); } }, shortId(b.job))),
+            onclick: () => { selection = b.job; index = 0; render(); } }, shortJobId(b.job))),
           h("td", {}, memberRef(members, b.worker)),
           h("td", { class: "num" }, BigInt(b.indices).toLocaleString("fr-FR")),
           h("td", { class: "num" }, b.indicesPerSecond == null ? "—" : num(Math.round(b.indicesPerSecond))),

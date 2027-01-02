@@ -13,7 +13,7 @@ async function monitor(workers) {
     return text;
   };
   const ui = vm.createContext({
-    AbortSignal, h, num: String, shortId: String, render() {}, memberRef: (_, uuid) => uuid,
+    AbortSignal, h, num: String, shortId: String, shortJobId: String, render() {}, memberRef: (_, uuid) => uuid,
     dataTable: (titles, rows) => h("table", {}, titles, rows),
     datasetRequest: async () => ({ workers, total: workers.length })
   });
