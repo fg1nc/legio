@@ -71,7 +71,8 @@ published ports of the container then decide who reaches the API. On `SIGTERM`, 
 data before it exits, with no guarantee of success. For Kubernetes, use the [Helm chart](../charts/legio/README.md).
 
 The image chooses the G1 garbage collector through `JDK_JAVA_OPTIONS`. In a small container, Java would take
-Serial, which computes faster but can stop a member for more than a second. To take another one, replace the variable:
+Serial, which can stop a member for more than a second. G1 uses more processor: with a strict limit of 0.25
+processor, the computations are slower than with Serial. To take another one, replace the variable:
 `-e JDK_JAVA_OPTIONS=-XX:+UseZGC`. Do not put it in `JAVA_TOOL_OPTIONS`: Java refuses to start with two
 garbage collectors.
 
