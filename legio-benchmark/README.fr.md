@@ -78,7 +78,42 @@ rend l’objet reçu.
 | `CollectionOperations` | Files (vide, ou 1 000 éléments en attente) et journaux : un appelant, puis 64. `queueAddAll` et `queueDrainTo` : des lots de 10, 100 et 1 000 éléments |
 | `CollectionCopies` | Maps répliquées, ensembles et compteurs : un appelant |
 
+## Ramasse-miettes
+
+Cette mesure porte sur Legio seul. Elle compare Serial, G1 et ZGC sur trois membres de données : combien
+de temps ils s’arrêtent, et ce que les appelants en voient.
+
+```sh
+./gradlew :legio-benchmark:benchmarkCollectors   # membres de 4 Gio, trois processeurs : 1 h 30
+legio-benchmark/chart.sh                         # membres de 1 Gio limités à 0,25 processeur, dans Docker : 1 h 45
+```
+
+Chaque tour remplit les maps, puis envoie des opérations seules, puis des opérations avec des calculs
+distribués. Les opérations suivent un horaire : leur temps compte depuis le moment prévu, donc une pause
+retarde aussi celles qui attendent derrière.
+
+Le chart demande 0,25 processeur sans le limiter : un pod peut en prendre plus quand le nœud est libre.
+`LEGIO_BENCH_CPUS=2 legio-benchmark/chart.sh` change la limite.
+
+| Option | Effet | Défaut |
+|---|---|---|
+| `-Pbenchmark.rounds` | Tours complets | 3 |
+| `-Pcollector.names` | Ramasse-miettes | `Serial,G1,Z` |
+| `-Pcollector.jvm` | Options JVM d’un membre | `-Xmx4g -XX:ActiveProcessorCount=3` |
+| `-Pcollector.entries`, `-Pcollector.accounts` | Entrées sous charge, comptes lus par les calculs | 9 000 000, 500 000 |
+| `-Pcollector.rate` | Opérations par seconde, quatre lectures pour une écriture | 20 000 |
+| `-Pcollector.computations` | Calculs en même temps | 2 |
+| `-Pcollector.seconds` | Durée d’une phase | 120 |
+
+`chart.sh` prend les mêmes options avec `-D` au lieu de `-P`, et a ses propres valeurs par défaut pour la charge.
+
+Le dossier `collectors-…` contient `summary.md`, les chiffres de chaque tour (`collectors.csv`), ainsi que les
+pauses (`.gc`) et les journaux de chaque membre. Écartez les tours où `processors of other programs` est élevé :
+ZGC travaille à côté du programme et souffre plus que les autres quand les processeurs manquent. `noise of the
+bench` donne le plus long retard du processus de charge lui-même : une attente plus courte ne prouve rien.
+
 ## Règles communes
+
 
 - Pour un cluster, trois membres de données et un processus de charge, chacun dans sa JVM, sur la boucle locale ;
   2 Gio de tas, G1, trois processeurs visibles par membre et quatre pour la charge. Le processus
