@@ -71,7 +71,8 @@ publiés du conteneur décident alors de qui atteint l’API. Sur `SIGTERM`, le 
 données avant de quitter, sans garantie de réussite. Pour Kubernetes, utilisez le [chart Helm](../charts/legio/README.fr.md).
 
 L'image choisit le ramasse-miettes G1 par `JDK_JAVA_OPTIONS`. Dans un petit conteneur, Java prendrait Serial,
-qui calcule plus vite mais peut arrêter un membre plus d'une seconde. Pour en prendre un autre, remplacez la variable :
+qui peut arrêter un membre plus d'une seconde. G1 prend plus de processeur : avec une limite stricte
+de 0,25 processeur, les calculs sont plus lents qu'avec Serial. Pour en prendre un autre, remplacez la variable :
 `-e JDK_JAVA_OPTIONS=-XX:+UseZGC`. Ne le mettez pas dans `JAVA_TOOL_OPTIONS` : Java refuse de démarrer avec
 deux ramasse-miettes.
 
