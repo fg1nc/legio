@@ -78,7 +78,7 @@ The partitioned and replicated views offer `containsKey`, `size` and `clear` (op
 The partitioned views also offer `putIfAbsent`, `setTtl`, `replace` and `page(cursor, limit)`,
 as well as `removeAll` and `executeOnEntries` with a predicate (operator).
 In front of a database, they have `evict`, `putTransient` and `loadAll(keys, replace)`, as well as
-`evictAll` and `flush` (operator). `flush` and `evictAll` wait for the response of the server for at most one hour. See
+`evictAll` and `flush` (operator). `flush` and `evictAll` wait up to one hour for the server to respond by default. See
 [their guarantees](../docs/reference/maps.md#act-on-the-memory-or-on-the-storage-alone).
 `getAsync`, `putAsync`, `setAsync`, `removeAsync`, `deleteAsync` and `putAllAsync` send at most 64 requests at a
 time and accept 1,024 of them. See [the asynchronous operations](../docs/reference/maps.md#asynchronous-operations).
@@ -298,6 +298,27 @@ try (Legio client = Nuntius.connect("http://localhost:8080", System.getenv("LEGI
 The text designates a single server and starts with `http://` or `https://`, otherwise `connect` throws an
 `IllegalArgumentException`. For several servers, pass a [list](#failover-between-servers).
 
+To trust a private certificate authority for this client, pass an initialized
+`javax.net.ssl.SSLContext` as `context`. Each setting is optional. The same configuration
+accepts one URI or a list and also applies to readiness probes. It leaves the JVM defaults intact.
+
+```java
+var config = new io.fginc.legio.nuntius.NuntiusConfig()
+        .connectTimeout(java.time.Duration.ofSeconds(3))
+        .requestTimeout(java.time.Duration.ofSeconds(12))
+        .sslContext(context);
+try (Legio client = config.connect(URI.create("https://a.example"), System.getenv("LEGIO_HTTP_TOKEN"))) {
+    System.out.println(client.map("cities").get("FR"));
+}
+```
+
+By default, a new connection has five seconds to open. A map request has 30 seconds,
+a portable call such as a latch operation has one minute and a batch has one hour.
+`requestTimeout` sets a common base timeout per HTTP request. Nuntius adds any explicit
+server wait, for example when polling a queue or acquiring a lock. Readiness probes and
+session close keep their shorter upper bounds. The timeout does not limit idle time
+on an open event stream.
+
 ## See also
 
 [Reference](../docs/reference/compute.md#code-and-languages) · [ARCHITECTURE.md](../docs/ARCHITECTURE.md) (HTTP v1 clients) ·
@@ -317,7 +338,7 @@ try (Legio client = Nuntius.connect(serveurs, System.getenv("LEGIO_HTTP_TOKEN"))
 ```
 
 With a list, even of a single address, each new call starts with an anonymous round
-trip to `GET /health/ready` (timeout of two seconds per candidate). The client first tries
+trip to `GET /health/ready` (at most two seconds per candidate). The client first tries
 the last server selected, then the others in circular order, once each. It requires
 a 200 status and the header `X-Legio-Protocol: nuntius/1`. A 401 or 403 response stops
 the selection. If no server is suitable, a `LegioException` is thrown before any application request is sent.
@@ -351,7 +372,13 @@ the server requires a token. This variable corresponds to the property `legio.cl
 
 ```properties
 legio.client.servers=https://a.example,https://b.example
+legio.client.connect-timeout=PT3S
+legio.client.request-timeout=PT12S
 ```
+
+Both timeout properties are optional positive ISO 8601 durations. To supply an `SSLContext`,
+declare a Spring bean with `@Bean("legioClientSslContext")` or a Quarkus producer with
+`@Produces @Named("legioClientSslContext")`. Without that bean the client uses the JDK TLS defaults.
 
 Example for Spring Boot. With Quarkus, replace `@Service` and its import
 with `@jakarta.inject.Singleton`.

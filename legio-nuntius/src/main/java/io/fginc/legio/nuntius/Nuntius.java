@@ -120,7 +120,8 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     HttpRequest portableRequest(String path, String body, int wait, String capability)
             throws IOException, InterruptedException {
-        var timeout = PORTABLE_TIMEOUT.plusMillis(wait);
+        // Give the member time to report its own operation timeout by default.
+        var timeout = config.timeoutOr(Duration.ofMinutes(1)).plusMillis(wait);
         return request("POST", "/portable/" + path, body, timeout, null, null, null, capability);
     }
 
@@ -140,18 +141,18 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     /// An operation that a compatible server may lack.
     String portable(String path, String body, String capability) throws IOException, InterruptedException {
-        return portable(path, body, null, endpoint(capability), capability);
+        return portable(path, body, null, endpoint(capability), capability, 0);
     }
 
     String portable(String path, String body, String ticket, URI owner) throws IOException, InterruptedException {
-        return portable(path, body, ticket, owner, null);
+        return portable(path, body, ticket, owner, null, 0);
     }
 
-    String portable(String path, String body, String ticket, URI owner, String capability)
+    String portable(String path, String body, String ticket, URI owner, String capability, int wait)
             throws IOException, InterruptedException {
         if (closed && !path.equals("cp/close")) throw new IllegalStateException("Client closed");
         var request = HttpRequest.newBuilder(owner.resolve("/portable/" + path))
-                .timeout(path.equals("cp/close") ? Duration.ofSeconds(5) : LONG_TIMEOUT)
+                .timeout(path.equals("cp/close") ? shortTimeout : config.longTimeout(wait))
                 .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.US_ASCII));
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (ticket != null) request.header("X-Legio-Session", ticket);
@@ -164,7 +165,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     /// Posts a body to a route that may answer after a long time, such as those of the durable batches.
     String post(String path, String type, HttpRequest.BodyPublisher body) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(endpoint().resolve(path))
-                .timeout(LONG_TIMEOUT)
+                .timeout(longTimeout)
                 .header("Content-Type", type)
                 .POST(body);
         if (token != null) request.header("Authorization", "Bearer " + token);
@@ -177,14 +178,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private final ServerPool pool;
     private final String token;
     private volatile boolean closed;
-    private final ClientTransport http = new ClientTransport();
+    private final ClientTransport http;
     private final AsyncRequests async = new AsyncRequests();
-
-    private static final Duration LONG_TIMEOUT = Duration.ofHours(1);
-    /** Longer than the default operation timeout of a member, so that its own answer comes first. */
-    private static final Duration PORTABLE_TIMEOUT = Duration.ofMinutes(1);
-
-    private static final Duration MAP_TIMEOUT = Duration.ofSeconds(30);
+    private final Duration operationTimeout;
+    private final NuntiusConfig config;
+    private final Duration longTimeout;
+    private final Duration shortTimeout;
     /** Why a download without a length is refused, and what to do about it. */
     private static final String MISSING_LENGTH = "Cannot verify the download: the response has no Content-Length."
             + " The server is probably older than this client: update it."
@@ -197,7 +196,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     /** Authenticate with a bearer token. Use HTTPS beyond the loopback interface. */
     public static Nuntius connect(URI server, String token) {
-        return new Nuntius(server, token, null);
+        return new NuntiusConfig().connect(server, token);
     }
 
     /** Connect without credentials to one server, such as {@code "http://localhost:8080"}. */
@@ -219,7 +218,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
      * Supply trusted HTTP(S) origins of one cluster. Use null for anonymous access.
      * Failover never resubmits an operation. Existing sessions stay with their owner. */
     public static Nuntius connect(List<URI> servers, String token) {
-        return new Nuntius(null, token, new ServerPool(servers));
+        return new NuntiusConfig().connect(servers, token);
     }
 
     private URI endpoint() throws InterruptedException {
@@ -237,8 +236,8 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     @Override
     public Set<String> capabilities() {
         try {
-            var response = http.send(
-                    ServerPool.probe(endpoint(), Duration.ofSeconds(5)), HttpResponse.BodyHandlers.discarding());
+            var response =
+                    http.send(ServerPool.probe(endpoint(), shortTimeout), HttpResponse.BodyHandlers.discarding());
             int status = response.statusCode();
             // A server that is joining or in maintenance answers 503, with its capabilities.
             if (status != 200 && status != 503) throw new HttpStatusException(status, "Readiness check failed");
@@ -251,7 +250,12 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         }
     }
 
-    private Nuntius(URI server, String token, ServerPool pool) {
+    Nuntius(URI server, String token, ServerPool pool, NuntiusConfig config) {
+        this.operationTimeout = config.timeoutOr(Duration.ofSeconds(30));
+        this.config = config;
+        this.longTimeout = config.longTimeout(0);
+        this.shortTimeout = config.atMost(Duration.ofSeconds(5));
+        this.http = new ClientTransport(config.httpClient());
         this.pool = pool;
         this.server = server;
         this.token = token;
@@ -262,7 +266,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     private Feed feed(String path, long cursor) throws IOException, InterruptedException {
         if (cursor < -1) throw new IllegalArgumentException("Invalid cursor");
         var request = HttpRequest.newBuilder(endpoint().resolve(path))
-                .timeout(Duration.ofSeconds(30))
+                .timeout(operationTimeout)
                 .header("Accept", "text/event-stream");
         if (token != null) request.header("Authorization", "Bearer " + token);
         if (cursor >= 0) request.header("Last-Event-ID", Long.toString(cursor));
@@ -458,7 +462,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             }
             first = false;
             var request = HttpRequest.newBuilder(target.resolve(path))
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(operationTimeout)
                     .header("Accept", "text/event-stream");
             if (token != null) request.header("Authorization", "Bearer " + token);
             if (next >= 0) request.header("Last-Event-ID", Long.toString(next));
@@ -472,7 +476,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
 
     String structure(String path, String body, int wait, String capability) throws IOException, InterruptedException {
         if (closed) throw new IllegalStateException("Client is closed");
-        var timeout = Duration.ofMillis(30000L + wait);
+        var timeout = operationTimeout.plusMillis(wait);
         var response =
                 send(body == null ? "GET" : "POST", "/structures/" + path, body, timeout, null, null, null, capability);
         checkCapability(response, capability);
@@ -512,7 +516,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             URI owner = pool == null ? endpoint() : pool.select(http, Capabilities.COUNTER_SESSION, behind);
             if (owner == null) break;
             var request = HttpRequest.newBuilder(owner.resolve("/structures/" + path))
-                    .timeout(Duration.ofSeconds(30))
+                    .timeout(operationTimeout)
                     .POST(HttpRequest.BodyPublishers.ofString(observation));
             if (token != null) request.header("Authorization", "Bearer " + token);
             var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -683,13 +687,13 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     /// Readable user maps for command completion. A server without the names format returns the web
-    /// console's JSON document, which gives no candidates. Limits the wait to two seconds.
+    /// console's JSON document, which gives no candidates. Waits up to two seconds by default.
     ///
     /// @return map names visible through the server
     /// @throws IOException if the request fails or the response cannot be read
     /// @throws InterruptedException if interrupted while waiting for the response
     List<String> mapNames() throws IOException, InterruptedException {
-        var response = send("GET", "/api/maps?format=names", null, Duration.ofSeconds(2));
+        var response = send("GET", "/api/maps?format=names", null, config.timeoutOr(Duration.ofSeconds(2)));
         if (response.statusCode() == 404) return List.of();
         checkStatus(response);
         String type = response.headers().firstValue("Content-Type").orElse("");
@@ -905,7 +909,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         private long matching(String action, String body, String capability) {
             try {
                 return Long.parseLong(
-                        super.operation("POST", action, body, true, false, null, null, capability, LONG_TIMEOUT));
+                        super.operation("POST", action, body, true, false, null, null, capability, longTimeout));
             } catch (NumberFormatException error) {
                 throw super.failure("POST", error);
             } catch (LegioException refused) {
@@ -997,7 +1001,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             if (closed) throw new IllegalStateException("Client is closed");
             String path = entryPath(key);
             try {
-                return entry(method, send(method, path, body, MAP_TIMEOUT, consistency, ttlMillis));
+                return entry(method, send(method, path, body, operationTimeout, consistency, ttlMillis));
             } catch (IOException | InterruptedException error) {
                 throw failure(method, error);
             }
@@ -1050,7 +1054,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             return async.submit(() -> {
                 if (closed) throw new IllegalStateException("Client is closed");
                 return target().thenCompose(server -> http.sendAsync(
-                                request(server, method, path, body, MAP_TIMEOUT, consistency, null, null),
+                                request(server, method, path, body, operationTimeout, consistency, null, null),
                                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)))
                         .handle((response, error) -> {
                             try {
@@ -1087,7 +1091,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
                 Long ttlMillis,
                 Long idleMillis,
                 String capability) {
-            return operation(method, path, body, scoped, read, ttlMillis, idleMillis, capability, MAP_TIMEOUT);
+            return operation(method, path, body, scoped, read, ttlMillis, idleMillis, capability, operationTimeout);
         }
 
         private String operation(
@@ -1114,7 +1118,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
         private void wholeMap(String method, String action, String capability, String reported) {
             if (closed) throw new IllegalStateException("Client is closed");
             try {
-                var response = send(method, base + "/" + action, null, LONG_TIMEOUT, null, null, null, capability);
+                var response = send(method, base + "/" + action, null, longTimeout, null, null, null, capability);
                 checkCapability(response, capability);
                 checkStatus(response);
             } catch (IOException | InterruptedException error) {
@@ -1180,14 +1184,14 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     String persistentOperation(String path) throws IOException, InterruptedException {
-        var response = send("POST", path, null, LONG_TIMEOUT);
+        var response = send("POST", path, null, longTimeout);
         checkStatus(response);
         return text(response);
     }
 
     String required(String method, String path, String body, String consistency)
             throws IOException, InterruptedException {
-        var response = send(method, path, body, Duration.ofSeconds(30), consistency);
+        var response = send(method, path, body, operationTimeout, consistency);
         checkStatus(response);
         return text(response);
     }
@@ -1386,7 +1390,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             throws java.io.IOException, InterruptedException {
         var request = HttpRequest.newBuilder(
                         endpoint().resolve("/file-ops/upload?tree=" + segment(tree) + option("path", path)))
-                .timeout(LONG_TIMEOUT)
+                .timeout(longTimeout)
                 .PUT(HttpRequest.BodyPublishers.ofFile(local));
         if (token != null) request.header("Authorization", "Bearer " + token);
         var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
@@ -1410,7 +1414,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
             throws java.io.IOException, InterruptedException {
         var request = HttpRequest.newBuilder(
                         endpoint().resolve("/api/files/" + segment(tree) + "/download?path=" + segment(path)))
-                .timeout(LONG_TIMEOUT);
+                .timeout(longTimeout);
         if (token != null) request.header("Authorization", "Bearer " + token);
         var response = http.send(request.build(), http.stream());
         try (var in = response.body()) {
@@ -1427,7 +1431,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     boolean deploy(String id, java.nio.file.Path jar) throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(endpoint().resolve("/compute/deploy?id=" + segment(id) + "&format=fields"))
                 .POST(HttpRequest.BodyPublishers.ofFile(jar))
-                .timeout(LONG_TIMEOUT);
+                .timeout(longTimeout);
         if (token != null) request.header("Authorization", "Bearer " + token);
         var response = http.send(request.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         checkStatus(response);
@@ -1435,7 +1439,7 @@ public final class Nuntius implements Legio, io.fginc.legio.operations.FileAcces
     }
 
     io.fginc.legio.operations.OperatorReports.Progress datasets(String path) throws IOException, InterruptedException {
-        var response = send("GET", path, null, Duration.ofSeconds(30));
+        var response = send("GET", path, null, operationTimeout);
         checkStatus(response);
         return new io.fginc.legio.operations.OperatorReports.Progress(
                 text(response),

@@ -26,23 +26,24 @@ final class RemoteSession implements Coordination {
     }
 
     private String call(String operation, String body) throws IOException, InterruptedException {
-        return call("cp/" + operation, body, null);
+        return call("cp/" + operation, body, null, 0);
     }
 
     /** One operation of the semaphores that an older server does not have. */
     private String permits(String operation, String body) throws IOException, InterruptedException {
-        return call("cp-semaphore/" + operation, body, Capabilities.CP_SEMAPHORE_PERMITS);
+        return call("cp-semaphore/" + operation, body, Capabilities.CP_SEMAPHORE_PERMITS, 0);
     }
 
     /** One write of the CP maps that an older server does not have. */
     private String map(String operation, String body) throws IOException, InterruptedException {
-        return call("cp-map/" + operation, body, Capabilities.CP_MAP_WRITES);
+        return call("cp-map/" + operation, body, Capabilities.CP_MAP_WRITES, 0);
     }
 
-    private String call(String path, String body, String capability) throws IOException, InterruptedException {
+    private String call(String path, String body, String capability, int wait)
+            throws IOException, InterruptedException {
         if (closed) throw new Coordination.Lost();
         try {
-            return client.portable(path, body, ticket, owner, capability);
+            return client.portable(path, body, ticket, owner, capability, wait);
         } catch (HttpStatusException failure) {
             if (failure.statusCode() != 410) throw failure;
             closed = true;
@@ -72,8 +73,8 @@ final class RemoteSession implements Coordination {
 
     @Override
     public long tryLock(String name, Duration timeout) throws IOException, InterruptedException {
-        return Long.parseLong(ComputeWire.read(
-                        call("try-lock", fields(name, io.fginc.legio.api.Services.waitMillis(timeout))), 1)
+        int wait = io.fginc.legio.api.Services.waitMillis(timeout);
+        return Long.parseLong(ComputeWire.read(call("cp/try-lock", fields(name, wait), null, wait), 1)
                 .get(0));
     }
 
@@ -96,8 +97,8 @@ final class RemoteSession implements Coordination {
 
     @Override
     public boolean tryAcquire(String name, int permits, Duration timeout) throws IOException, InterruptedException {
-        return ServiceWire.flag(ComputeWire.read(
-                        call("try-acquire", fields(name, permits, io.fginc.legio.api.Services.waitMillis(timeout))), 1)
+        int wait = io.fginc.legio.api.Services.waitMillis(timeout);
+        return ServiceWire.flag(ComputeWire.read(call("cp/try-acquire", fields(name, permits, wait), null, wait), 1)
                 .get(0));
     }
 

@@ -5,13 +5,15 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 
 /** Java 21+ handles cancellation of pending requests and open bodies in the JDK. */
 final class ClientTransport {
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http;
+
+    ClientTransport(HttpClient http) {
+        this.http = http;
+    }
 
     static Thread thread(Runnable task) {
         return Thread.ofVirtual().unstarted(task);
