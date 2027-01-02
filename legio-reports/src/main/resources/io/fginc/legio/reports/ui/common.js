@@ -183,7 +183,21 @@ function bytes(n) {
   return (i === 0 ? nf.format(v) : v.toFixed(1).replace(".", ",")) + " " + units[i];
 }
 
+/** A measure to three significant digits: 13.363 gives 13,4 and 1234.5 gives 1 235. */
+const measure = n => (n === null || n === undefined ? "?" : nf.format(Math.abs(n) >= 100 ? Math.round(n) : +n.toPrecision(3)));
+
+const plural = (n, one, many) => num(n) + " " + (n > 1 ? many : one);
+
 const shortId = uuid => (uuid || "").slice(0, 8);
+
+/**
+ * The part of a job id that tells it from its neighbours. An id of LegioNode.nextId() starts with its time in 16
+ * digits, 12 of milliseconds then 4 of order: its first digits are the same for every job of the minute.
+ */
+function shortJobId(id) {
+  const [, millis, order] = /^[0-9a-f]{6}([0-9a-f]{6})([0-9a-f]{4})-/.exec(id || "") ?? [];
+  return millis ? millis + (order === "0000" ? "" : "." + parseInt(order, 16)) : shortId(id);
+}
 
 /** The SWIM state in plain words, its name in the tooltip. */
 function stateBadge(s) {
@@ -232,12 +246,12 @@ function topologyText(t) {
 /** Placement of the copies over the declared topology, as an entry of facts(). */
 function placementFact(p) {
   if (!p || (!p.topologyAware && (p.undeclared || []).length === 0)) return ["Placement", "sans zone déclarée"];
-  const spread = `${num(p.zones)} zone(s) · ${num(p.hosts)} hôte(s)`;
+  const spread = `${plural(p.zones, "zone", "zones")} · ${plural(p.hosts, "hôte", "hôtes")}`;
   if (p.undeclared.length > 0) {
-    return ["Placement", h("span", { class: "badge warn" }, `zones ignorées · ${num(p.undeclared.length)} membre(s) sans topologie`), spread];
+    return ["Placement", h("span", { class: "badge warn" }, `zones ignorées · ${plural(p.undeclared.length, "membre", "membres")} sans topologie`), spread];
   }
   return p.degradedPartitions > 0
-    ? ["Placement", h("span", { class: "badge warn" }, `dégradé · ${num(p.degradedPartitions)} partition(s)`),
+    ? ["Placement", h("span", { class: "badge warn" }, `dégradé · ${plural(p.degradedPartitions, "partition", "partitions")}`),
       `Deux copies sur un même hôte ou une même zone · ${spread}`]
     : ["Placement", "respecté sur " + spread];
 }
@@ -371,7 +385,7 @@ function membersTable(list, members, { full, all, selected, onSelect }) {
   } },
     h("td", { class: "who" }, h("button", { id: "member-" + m.uuid, type: "button", class: "name", title: m.uuid,
       "aria-expanded": String(m.uuid === selected) }, memberRoleIcon(members.get(m.uuid)), memberLabel(m)),
-      full && h("small", {}, memberType(m), " · ", memberRole(m)), full && memberPage(m)),
+      h("span", { class: "muted mono" }, shortId(m.uuid)), full && h("small", {}, memberType(m), " · ", memberRole(m)), full && memberPage(m)),
     h("td", {}, stateBadge(m.state)),
     h("td", {}, m.lite ? "—" : h("div", { class: "barcell" }, h("span", {}, num(m.primaries)),
       bar(m.primaries, most, members.get(m.uuid).color))),
@@ -400,7 +414,7 @@ function membersView(info, selected, onSelect) {
       ["Membres réservés", reserved.join(", ") || "aucun"],
       totals.blocks > 0 && ["Blocs de fichiers", num(totals.blocks) + " · " + bytes(totals.blockBytes), "Copies comprises"],
       totals.offHeapMembers > 0 && ["Hors tas", bytes(totals.offHeapUsed),
-        `${bytes(totals.offHeapReserved)} de mémoire native réservée sur ${num(totals.offHeapMembers)} membre(s)`
+        `${bytes(totals.offHeapReserved)} de mémoire native réservée sur ${plural(totals.offHeapMembers, "membre", "membres")}`
           + offHeapLimit(info.members)],
     ]));
 }
@@ -446,7 +460,7 @@ function primaryLoads(info, previous, now) {
 }
 
 function loadValue(field, n) {
-  return n == null ? "—" : field === "bytes" ? bytes(n) : num(n) + (field === "rate" ? " op/s" : "");
+  return n == null ? "—" : field === "bytes" ? bytes(n) : field === "rate" ? measure(n) + " op/s" : num(n);
 }
 
 function loadRatio(value, mean, threshold) {
@@ -786,7 +800,7 @@ function mapPage(name, stats, actions, explorer, aside, options) {
 
 function jobBadge(status) {
   const cls = { RUNNING: "warn", SUCCEEDED: "ok", FAILED: "bad" }[status] ?? "";
-  const text = { RUNNING: "en cours", SUCCEEDED: "réussi", FAILED: "échoué" }[status] ?? status;
+  const text = { RUNNING: "En cours", SUCCEEDED: "Réussi", FAILED: "Échoué", CANCELLED: "Annulé" }[status] ?? status;
   return h("span", { class: "badge " + cls }, text);
 }
 
@@ -803,8 +817,9 @@ function duration(from, to) {
     .filter(Boolean).join(" ");
 }
 
-/** Done partitions out of all, as a bar. */
+/** Done partitions out of all: a bar while some are missing, their number once all are done. */
 function progress(done, total) {
+  if (total && done === total) return h("span", { class: "muted" }, `${num(done)}/${num(total)}`);
   const pct = total ? Math.floor(100 * done / total) : 0;
   return h("div", { class: "progress", title: `${num(done)}/${num(total)}` },
     h("div", { class: "bar", style: `width:${pct}%` }), h("span", {}, `${num(done)}/${num(total)} · ${pct} %`));
@@ -907,7 +922,7 @@ function viewDatasets(args) {
     const done = j.stages.reduce((n, s) => n + s.done, 0), tasks = j.stages.reduce((n, s) => n + s.tasks, 0);
     const last = j.stages.at(-1), href = "#datasets/" + encodeURIComponent(j.actionId || j.id);
     return h("tr", { class: "go", onclick: e => { if (!e.target.closest("a")) location.hash = href; } },
-      h("td", { class: "job-name" }, h("a", { class: "mono", href, title: j.id }, shortId(j.id)),
+      h("td", { class: "job-name" }, h("a", { class: "mono", href, title: j.id }, shortJobId(j.id)),
         " ", h("span", { class: "muted" }, last && (last.explanation || last.description))),
       h("td", {}, jobBadge(j.status)),
       h("td", {}, progress(done, tasks)),

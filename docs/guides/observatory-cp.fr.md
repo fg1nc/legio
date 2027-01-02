@@ -23,6 +23,8 @@ Les colonnes montrent la vue de chaque votant au moment du relevé. Pendant une
 | Majorité contactée | Le leader a validé une entrée de son mandat et le contrôle de contact de Raft a vu une majorité récemment. |
 | Contact majoritaire perdu | Au moment du relevé, le leader ne constatait plus de majorité récente. Il peut déjà avoir cédé son rôle. |
 | Quorum inconnu | Aucun relevé exploitable du leader ou son mandat vient de commencer. |
+| Quorum mesuré par le leader | Page d’un serveur qui n’est pas le leader du groupe. Lui seul mesure le contact avec la majorité. |
+| Non interrogé | Page d’un serveur, pour un autre votant que lui. Ce n’est pas une panne. |
 | Aucun leader observé | Les votants interrogés au mandat retenu ne connaissent pas de leader. |
 | Source indisponible | Aucune réponse exploitable d’un votant. Un membre `FAILED` a cessé de participer après une erreur de stockage. |
 

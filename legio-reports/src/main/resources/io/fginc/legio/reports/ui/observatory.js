@@ -70,7 +70,7 @@ const observatory = (() => {
       if (previous.redundancy !== info.redundancy) note("Redondance", previous.redundancy + " → " + info.redundancy);
       if (previous.transfers !== info.migrations.length) note("Transferts en cours", num(info.migrations.length));
       const moved = info.partitions.filter(p => previous.owners.get(p.id) !== p.replicas[0]).map(p => p.id);
-      if (moved.length) note("Changement de primaire", num(moved.length) + " partition(s)", null, moved);
+      if (moved.length) note("Changement de primaire", plural(moved.length, "partition", "partitions"), null, moved);
     } else note("Début de l’observation", info.cluster);
     previous = { members, redundancy: info.redundancy, transfers: info.migrations.length,
       owners: new Map(info.partitions.map(p => [p.id, p.replicas[0]])) };
@@ -212,13 +212,14 @@ const observatory = (() => {
     points.reverse();
     const markers = events.filter(e => e.time >= start && e.time <= end && e.title !== "Début de l’observation");
     const format = v => v == null ? "—" : key === "heap" ? bytes(v)
-      : (latency && v > 0 && v < .001 ? "< 0,001" : num(v)) + (http ? " " + http[1] : "");
+      : (latency && v > 0 && v < .001 ? "< 0,001" : http ? measure(v) : num(v)) + (http ? " " + http[1] : "");
     const current = http && !series ? null : points.at(-1)?.value;
     const title = http ? (op === "read" ? "Lectures" : "Écritures") + " · " + http[0] : measures[key];
     const label = title + " · " + format(current) + (peak ? " · maximum " + format(peak.value) + " à " + clock(peak.t) : "");
     const latest = series?.[op];
     const scope = http ? (traffic.local() ? method + " HTTP locaux · " : "") + (latest ?
-      "30 s · " + num(latency ? latest.samples : latest.count) + (latency ? (traffic.local() ? " mesures, max. 1 024" : " mesures · estimation") : " appels · " + num(latest.errors) + " erreurs")
+      "sur 30 s · " + (latency ? (traffic.local() ? "" : "estimé d’après ") + plural(latest.samples, "mesure", "mesures") + (traffic.local() ? ", max. 1 024" : "")
+        : plural(latest.count, "appel", "appels") + ", " + plural(latest.errors, "erreur", "erreurs"))
       : "mesure indisponible") : key === "heap" ? "JVM du nœud consulté" : "Vue du cluster";
     const chart = canvasView(label, (c, w, height, color) => {
       const left = key === "heap" ? 78 : 57, right = w - 23, bottom = height - 31;
@@ -299,7 +300,7 @@ const observatory = (() => {
       h("div", { class: "plot" }, chart, !peak && h("div", { class: "chart-empty" },
         latency && latest ? "Aucun appel terminé sans erreur sur cette période" : "Mesure indisponible")),
       h("p", { class: "note scope" }, h("b", {}, format(current)), " ", detail,
-        !!markers.length && [" · ", h("a", { href: "#events" }, "pointillés : " + num(markers.length) + " événement(s)")]));
+        !!markers.length && [" · ", h("a", { href: "#events" }, plural(markers.length, "événement", "événements") + " en pointillés")]));
   }
 
   const alive = m => m.state === "ALIVE";

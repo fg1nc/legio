@@ -36,8 +36,9 @@ button.name { display: inline-flex; padding: 0; border: 0; background: none; fon
 button.dismiss { padding: 4px; border: 0; background: none; color: var(--muted); }
 input:not([type=checkbox]), select {
   height: 30px; max-width: 100%; min-width: 0; padding: 4px 9px;
-  background: var(--panel); border: 1px solid var(--muted); border-radius: var(--radius);
+  background: var(--panel); border: 1px solid var(--field); border-radius: var(--radius);
 }
+:is(input:not([type=checkbox]), select):hover:not(:disabled) { border-color: var(--muted); }
 input::placeholder { color: var(--muted); }
 input[type=checkbox] { margin: 0; accent-color: var(--accent); }
 .check { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
@@ -81,8 +82,10 @@ th, td { padding: 6px 14px 6px 0; text-align: left; vertical-align: middle; bord
 th { padding-block: 5px; color: var(--muted); font-size: 12.5px; font-weight: 550; white-space: nowrap; }
 :is(th, td):first-child { padding-left: 8px; }
 .num { text-align: right; white-space: nowrap; }
+.num + :is(td, th):not(.num) { padding-left: 14px; }
 tr.go { cursor: pointer; }
 tr.go:hover td, tr.selected td { background: var(--tint); }
+.map-entries { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .value-cell { max-width: 420px; overflow: hidden; font-family: var(--mono); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
 .bar { height: 6px; min-width: 50px; overflow: hidden; border-radius: 4px; background: var(--off-bg); }
 .bar i { display: block; height: 100%; background: var(--accent); }
@@ -110,7 +113,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; max-width: 1240px; margin: 0 auto; }
 .page section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 22px; min-height: 40px; border-bottom: 1px solid var(--line); }
-.head h1 { padding-bottom: 8px; }
+.head h1 { align-self: end; padding-bottom: 8px; }
 .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
 .head .acts { padding-bottom: 7px; }
 .tabs { display: flex; gap: 18px; overflow-x: auto; scrollbar-width: none; }
@@ -147,6 +150,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .stage-table td.mono { min-width: 180px; white-space: normal; overflow-wrap: anywhere; }
 .stage-table tr:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
 .job-search input { width: 230px; }
+.job-name { min-width: 190px; }
 .job-events { display: grid; gap: 6px; }
 
 /* Workflows */
@@ -220,6 +224,8 @@ button.wf-line:is(:hover, .selected):not(:disabled) { background: var(--tint); c
 .wf-why li { display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding: 9px 8px; }
 .wf-why li + li { border-top: 1px solid var(--line); }
 .wf-why .t { font-weight: 650; text-align: right; }
+.wf-why:not(:has(.t:not(:empty))) li { grid-template-columns: minmax(0, 1fr) auto; }
+.wf-why:not(:has(.t:not(:empty))) .t { display: none; }
 .wf-why small, .wf-story small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .wf-story { margin: 0; padding: 0; list-style: none; }
 .wf-story li { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }

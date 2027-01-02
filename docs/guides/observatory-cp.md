@@ -23,6 +23,8 @@ observed, then the direct testimony of the leader.
 | Majorité contactée (Majority contacted) | The leader has committed an entry of its term and the contact check of Raft saw a majority recently. |
 | Contact majoritaire perdu (Majority contact lost) | At the time of the sample, the leader no longer saw a recent majority. It may already have given up its role. |
 | Quorum inconnu (Quorum unknown) | No usable sample from the leader, or its term has just started. |
+| Quorum mesuré par le leader (Quorum measured by the leader) | Page of a server that is not the leader of the group. Only the leader measures the contact with the majority. |
+| Non interrogé (Not queried) | Page of a server, for another voter than itself. This is not a failure. |
 | Aucun leader observé (No leader observed) | The voters queried at the retained term know no leader. |
 | Source indisponible (Source unavailable) | No usable answer from a voter. A `FAILED` member stopped participating after a storage error. |
 

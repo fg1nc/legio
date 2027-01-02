@@ -164,7 +164,8 @@ function render() {
 
 function renderHeader() {
   const info = state.info;
-  document.getElementById("cluster-name").textContent = info ? info.cluster : "…";
+  const cluster = document.getElementById("cluster-name");
+  cluster.textContent = cluster.title = info ? info.cluster : "…";
   const live = document.getElementById("live");
   live.classList.toggle("on", state.live);
   live.classList.toggle("off", !state.live && (!state.quit || state.expired));
@@ -577,10 +578,11 @@ function viewLogs() {
       live.checked = false;
     }
   }
-  const form = h("form", { class: "toolbar", onsubmit: e => { e.preventDefault(); refresh(); } },
-    h("label", {}, "Niveau minimum ", level), h("label", {}, "Membre ", member),
-    h("label", {}, "Domaine ", domain), h("label", {}, history, " Historique des alertes"),
-    h("label", {}, "Avant ", before), h("label", {}, live, " Actualiser toutes les 3 s"),
+  const form = h("form", { class: "flow-form", onsubmit: e => { e.preventDefault(); refresh(); } },
+    h("label", {}, "Niveau minimum", level), h("label", {}, "Membre", member),
+    h("label", {}, "Domaine", domain), h("label", {}, "Avant", before),
+    h("label", { class: "check" }, history, "Historique des alertes"),
+    h("label", { class: "check" }, live, "Actualiser toutes les 3 s"),
     h("button", { type: "submit", class: "main" }, "Actualiser"));
   history.onchange = () => {
     live.disabled = history.checked;

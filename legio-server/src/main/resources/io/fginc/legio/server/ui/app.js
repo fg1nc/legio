@@ -45,8 +45,8 @@ function render() {
 
 function renderHeader() {
   const info = state.info;
-  document.getElementById("cluster-name").textContent = info
-    ? info.cluster : (state.infoError ? "indisponible" : "…");
+  const cluster = document.getElementById("cluster-name");
+  cluster.textContent = cluster.title = info ? info.cluster : state.infoError ? "indisponible" : "…";
   renderNodeSwitcher(info);
   const live = document.getElementById("live");
   live.classList.toggle("off", !!state.infoError);

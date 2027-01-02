@@ -36,10 +36,13 @@ const cpMonitor = (() => {
   const roles = { LEADER: "Leader", FOLLOWER: "Suiveur", CANDIDATE: "Candidat", PRE_CANDIDATE: "Pré-candidat", FAILED: "En échec" };
   const address = (g, id) => g.voters.find(v => v.uuid === id)?.address || id;
   const cell = (value, cls) => h("td", { class: cls }, value);
+  const index = value => cell(value == null ? "—" : num(value), "num");
 
   function group(g) {
+    // The page of a server reads its own copy only: without the leader here, nothing measures the quorum.
+    const elsewhere = !sample.clusterScope && g.observed && !g.voters.some(v => v.role === "LEADER");
     const contact = g.contact === "RECENT" ? badge("Majorité contactée", "ok")
-      : g.contact === "LOST" ? badge("Contact majoritaire perdu", "bad") : badge("Quorum inconnu");
+      : g.contact === "LOST" ? badge("Contact majoritaire perdu", "bad") : badge(elsewhere ? "Quorum mesuré par le leader" : "Quorum inconnu");
     const leader = !g.observed ? "Source indisponible"
       : (g.leader ? "Leader " + address(g, g.leader) : "Aucun leader observé") + ", mandat " + num(g.term);
     // A voter that follows another leader or term than the group is worth a word, the others are not.
@@ -47,9 +50,9 @@ const cpMonitor = (() => {
       && h("small", { class: "muted" }, " mandat ", num(v.term), v.leader ? ", suit " + address(g, v.leader) : ", sans leader");
     const table = g.voters.length ? dataTable(["Votant", "Rôle", ">Validé", ">Appliqué"], g.voters.map(v => h("tr", {},
       cell(h("span", { title: v.uuid }, v.address)),
-      cell([badge(roles[v.role] ?? v.role ?? "Indisponible", v.role === "LEADER" ? "ok" : v.role === "FAILED" ? "bad"
+      cell([badge(roles[v.role] ?? v.role ?? (sample.clusterScope ? "Indisponible" : "Non interrogé"), v.role === "LEADER" ? "ok" : v.role === "FAILED" ? "bad"
         : v.role?.endsWith("CANDIDATE") ? "warn" : ""), apart(v)]),
-      cell(num(v.commit), "num"), cell(num(v.applied), "num")))) : none("Liste des votants indisponible ou groupe en formation.");
+      index(v.commit), index(v.applied)))) : none("Liste des votants indisponible ou groupe en formation.");
     table.querySelector("table")?.setAttribute("aria-label", "Votants · " + g.name);
     return h("section", { class: "cp-group" },
       h("div", { class: "toolbar" }, h("h2", {}, g.name), contact, h("span", { class: "grow" }), h("span", { class: "muted" }, leader)),
@@ -57,7 +60,9 @@ const cpMonitor = (() => {
   }
 
   function locks(g) {
-    if (!g || !(g.held >= 0)) return none("État des verrous indisponible. Le leader de cp-structures doit confirmer un contact récent avec la majorité.");
+    if (!g || !(g.held >= 0)) return none(sample.clusterScope
+      ? "État des verrous indisponible. Le leader de cp-structures doit confirmer un contact récent avec la majorité."
+      : "Seul le leader de cp-structures connaît les verrous. Ouvrez sa page ou legio-console.");
     if (!g.held) return none("Aucun verrou détenu au dernier relevé du leader.");
     return [g.held > g.locks.length && none(num(g.locks.length) + " premiers verrous sur " + num(g.held)),
       dataTable(["Verrou", ">Acquisitions imbriquées", ">En attente"],
