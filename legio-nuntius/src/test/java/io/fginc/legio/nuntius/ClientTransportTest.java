@@ -48,7 +48,7 @@ class ClientTransportTest {
             }
         });
         server.start();
-        var transport = new ClientTransport();
+        var transport = new ClientTransport(new NuntiusConfig().httpClient());
         try {
             var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
             var request = HttpRequest.newBuilder(uri).build();

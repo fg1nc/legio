@@ -3,6 +3,7 @@
 module io.fginc.legio.nuntius.spring {
     requires transitive io.fginc.legio.nuntius;
     requires transitive spring.boot.autoconfigure;
+    requires spring.beans;
     requires spring.context;
     requires spring.core;
 

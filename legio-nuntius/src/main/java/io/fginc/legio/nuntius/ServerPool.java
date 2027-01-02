@@ -16,9 +16,11 @@ import java.util.concurrent.CompletionException;
 /** Only the anonymous readiness check can move to another server. */
 final class ServerPool {
     private final List<URI> servers;
+    private final Duration probeTimeout;
     private volatile int preferred;
 
-    ServerPool(List<URI> servers) {
+    ServerPool(List<URI> servers, Duration probeTimeout) {
+        this.probeTimeout = probeTimeout;
         this.servers = servers.stream().distinct().toList();
         if (this.servers.isEmpty()) throw new IllegalArgumentException("Expected at least one server");
         for (URI server : this.servers) {
@@ -55,7 +57,7 @@ final class ServerPool {
         for (URI server = search.next(); server != null; server = search.next()) {
             HttpResponse<Void> response;
             try {
-                response = http.send(probe(server, PROBE_TIMEOUT), HttpResponse.BodyHandlers.discarding());
+                response = http.send(probe(server, probeTimeout), HttpResponse.BodyHandlers.discarding());
             } catch (IOException unavailable) {
                 search.last = unavailable;
                 continue;
@@ -73,7 +75,7 @@ final class ServerPool {
     private CompletableFuture<URI> probeNext(ClientTransport http, Search search) {
         URI server = search.next();
         if (server == null) return CompletableFuture.completedFuture(search.none());
-        return http.sendAsync(probe(server, PROBE_TIMEOUT), HttpResponse.BodyHandlers.discarding())
+        return http.sendAsync(probe(server, probeTimeout), HttpResponse.BodyHandlers.discarding())
                 .handle((response, failure) -> {
                     if (failure == null) return search.accepts(response);
                     if (!(AsyncRequests.cause(failure) instanceof IOException unavailable))
@@ -84,8 +86,6 @@ final class ServerPool {
                 .thenCompose(
                         accepted -> accepted ? CompletableFuture.completedFuture(server) : probeNext(http, search));
     }
-
-    private static final Duration PROBE_TIMEOUT = Duration.ofSeconds(2);
 
     /** One round over the servers, from the last one that did. */
     private final class Search {

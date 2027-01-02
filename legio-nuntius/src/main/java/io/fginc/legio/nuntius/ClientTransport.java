@@ -6,7 +6,6 @@ import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -17,8 +16,12 @@ import java.util.concurrent.ForkJoinPool;
 
 /** Java 17 has no HttpClient.shutdownNow(). Own both pending requests and bodies delivered before EOF. */
 final class ClientTransport {
-    private volatile HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private volatile HttpClient http;
+
+    ClientTransport(HttpClient http) {
+        this.http = http;
+    }
+
     private final Set<CompletableFuture<?>> pending = ConcurrentHashMap.newKeySet();
     private final Set<InputStream> bodies = ConcurrentHashMap.newKeySet();
 
