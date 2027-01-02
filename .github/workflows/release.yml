@@ -314,8 +314,8 @@ jobs:
           echo "$actual"
           first=${actual%%$'\n'*}
           [[ "${first%$'\r'}" == "legio ${{ needs.prepare.outputs.version }}" ]] || exit 1
-          grep -q 'runtime  native' <<< "$actual"
-          grep -q 'built    20' <<< "$actual"
+          grep -Eq 'runtime[[:blank:]]+native executable' <<< "$actual"
+          grep -Eq 'built[[:blank:]]+20[0-9]{2}-[0-9]{2}-[0-9]{2}' <<< "$actual"
           ls -l dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
