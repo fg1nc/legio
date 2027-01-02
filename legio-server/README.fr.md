@@ -70,6 +70,11 @@ L'image Jib part de `eclipse-temurin:25-jre`, épinglée par empreinte, expose l
 publiés du conteneur décident alors de qui atteint l’API. Sur `SIGTERM`, le serveur tente de transmettre ses
 données avant de quitter, sans garantie de réussite. Pour Kubernetes, utilisez le [chart Helm](../charts/legio/README.fr.md).
 
+L'image choisit le ramasse-miettes G1 par `JDK_JAVA_OPTIONS`. Dans un petit conteneur, Java prendrait Serial,
+qui calcule plus vite mais peut arrêter un membre plus d'une seconde. Pour en prendre un autre, remplacez la variable :
+`-e JDK_JAVA_OPTIONS=-XX:+UseZGC`. Ne le mettez pas dans `JAVA_TOOL_OPTIONS` : Java refuse de démarrer avec
+deux ramasse-miettes.
+
 Lancé par `./gradlew :legio-server:run` ou par le script de la distribution, le serveur a aussi
 `-XX:+ExitOnOutOfMemoryError` : à court de mémoire, il s'arrête et les autres membres prennent ses
 partitions. Avec `java -cp …` ou depuis un IDE, ajoutez l'option vous-même.

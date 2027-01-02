@@ -418,7 +418,13 @@ subprojects {
                 // docker logs and Kubernetes keep the logs as text: no ANSI codes in them.
                 environment = mapOf("LEGIO_MULTICAST" to "false", "LEGIO_LOG_COLOR" to "never") +
                     // Inside a container, the published ports decide who reaches the API. On 127.0.0.1 nobody would.
-                    if (server) mapOf("LEGIO_HTTP_BIND_ADDRESS" to "0.0.0.0") else emptyMap()
+                    if (server) mapOf(
+                        "LEGIO_HTTP_BIND_ADDRESS" to "0.0.0.0",
+                        // Below two processors or 1792 MiB, Java would take Serial, which stops the member for
+                        // seconds. Kept out of jvmFlags: Java refuses to start with two collectors, and a
+                        // variable can be replaced by another choice.
+                        "JDK_JAVA_OPTIONS" to "-XX:+UseG1GC"
+                    ) else emptyMap()
             }
         }
     }

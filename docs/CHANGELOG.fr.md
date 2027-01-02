@@ -44,6 +44,10 @@
 
 ### Flux, reprise et exploitation
 
+- L’image du serveur utilise le ramasse-miettes G1 quelle que soit la taille du conteneur. Les petits pods
+  prenaient Serial : ils s’arrêtent maintenant moins longtemps, et peuvent calculer plus lentement. Si vous réglez un autre ramasse-miettes dans
+  `JAVA_TOOL_OPTIONS`, déplacez-le dans [`JDK_JAVA_OPTIONS`](../legio-server/README.fr.md). Avec le chart,
+  `jvm.extraOptions` marche toujours. (#329)
 - Raft écrit chaque snapshot par tranches et évite trois copies supplémentaires de l’état encodé.
   Les groupes qui reçoivent des commandes volumineuses peuvent désormais
   [prendre un snapshot](reference/cluster.fr.md#mode-cp-raft) avant d’atteindre `LEGIO_CP_SNAPSHOT_ENTRIES`.

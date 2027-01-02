@@ -44,6 +44,9 @@
 
 ### Streams, recovery and operations
 
+- The server image uses the G1 garbage collector whatever the size of the container. Small pods used Serial:
+  they now stop for less time, and can compute more slowly. If you set another garbage collector in `JAVA_TOOL_OPTIONS`, move it to
+  [`JDK_JAVA_OPTIONS`](../legio-server/README.md). With the chart, `jvm.extraOptions` still works. (#329)
 - Raft writes each snapshot in slices without making three more copies of its encoded state.
   Groups with large commands can now [take snapshots](reference/cluster.md#cp-mode-raft) before reaching
   `LEGIO_CP_SNAPSHOT_ENTRIES`. The disk format stays the same.
