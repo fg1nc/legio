@@ -10,7 +10,17 @@ import java.io.Serializable;
 public record SimulationSeed(long globalSeed) implements Serializable {
     /// Derives the seed for an absolute index, independent of packet boundaries and retries.
     /// Two indices of a simulation never share a seed. The derivation is part of the contract:
-    /// the same global seed and index give the same draws on every version.
+    /// the same global seed and index give the same seed on every version of Legio.
+    ///
+    /// The draws come from the generator, so from the JDK. Run every member on the same one:
+    /// `SplittableRandom` does not promise the same sequence from one JDK to the next, and
+    /// `nextGaussian` changed in JDK 22. Use `StrictMath` rather than `Math` for the same bits on
+    /// every machine.
+    ///
+    /// Distinct seeds are not disjoint sequences: every `new SplittableRandom(seed)` walks the same
+    /// cycle of 2^64 values from its own start. With N indices of L draws, expect about N²L/2^64 pairs
+    /// that share part of their draws: 54 for a billion indices of 1,000 draws. The effect on a mean
+    /// is negligible.
     ///
     /// @param index non-negative absolute index
     /// @return the per-index seed

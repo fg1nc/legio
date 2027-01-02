@@ -232,8 +232,8 @@ The [demo](https://github.com/fg1nc/legio/blob/main/legio-examples/src/main/java
 3. A new authorised JVM finds the report by its identifier. It checks the portfolios `PF-0` to
    `PF-24` and compares both amounts with the sequential reference.
 
-With this fixed data, the **99% VaR is 40,791,776.39** and the **97.5% Expected Shortfall is
-42,886,351.02**. A missing or repeated contribution makes the demo fail.
+With this fixed data, the **99% VaR is 39,211,274.20** and the **97.5% Expected Shortfall is
+40,987,705.84**. A missing or repeated contribution makes the demo fail.
 
 The retention asked for is 24 h. The read happens right after the publication and the program then
 stops the cluster. The positions stay stable and the coordinator stays available during the whole

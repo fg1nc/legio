@@ -56,7 +56,7 @@ record ByDepot(Output<Long, Route> routes, Output<Long, Integer> late) implement
 }
 ```
 
-**Always return the same result for the same inputs.** An interrupted step is replayed. For a random draw, derive the seed from the index.
+**Always return the same result for the same inputs.** An interrupted step is replayed. For a random draw, derive the seed from the index with `new SimulationSeed(seed).forIndex(index)`.
 
 ## 3. Link the steps
 

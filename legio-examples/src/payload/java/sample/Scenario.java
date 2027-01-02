@@ -1,6 +1,7 @@
 package sample;
 
 import io.fginc.legio.batch.DurableBatch;
+import io.fginc.legio.batch.SimulationSeed;
 import java.util.SplittableRandom;
 import java.util.function.Supplier;
 import java.util.stream.LongStream;
@@ -31,7 +32,9 @@ public record Scenario(long seed, int steps) implements Supplier<DurableBatch.Fu
                 sources.<String, String>map("positions").forEach((name, cents) -> read.add(Long.parseLong(cents)));
                 amounts = read.build().toArray();
             }
-            long shock = new SplittableRandom(seed + index).longs(steps, -5, 6).sum();
+            long shock = new SplittableRandom(new SimulationSeed(seed).forIndex(index))
+                    .longs(steps, -5, 6)
+                    .sum();
             return LongStream.of(amounts).map(amount -> amount * shock / 10_000).sum();
         }
     }

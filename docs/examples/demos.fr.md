@@ -232,8 +232,8 @@ La [démo](https://github.com/fg1nc/legio/blob/main/legio-examples/src/main/java
 3. Une nouvelle JVM autorisée retrouve le rapport par identifiant. Elle vérifie les
    portefeuilles `PF-0` à `PF-24` et compare les deux montants à la référence séquentielle.
 
-Avec ces données fixes, la **VaR à 99 % vaut 40 791 776,39** et l’**Expected Shortfall
-à 97,5 % vaut 42 886 351,02**. Une contribution manquante ou répétée fait échouer la démo.
+Avec ces données fixes, la **VaR à 99 % vaut 39 211 274,20** et l’**Expected Shortfall
+à 97,5 % vaut 40 987 705,84**. Une contribution manquante ou répétée fait échouer la démo.
 
 La rétention demandée est de 24 h. La lecture a lieu aussitôt après publication
 et le programme arrête ensuite le cluster. Les positions restent stables et le

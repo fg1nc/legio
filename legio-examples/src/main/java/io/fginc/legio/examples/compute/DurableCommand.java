@@ -2,6 +2,7 @@ package io.fginc.legio.examples.compute;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.fginc.legio.batch.SimulationSeed;
 import io.fginc.legio.cli.Cli;
 import io.fginc.legio.cli.ExitCode;
 import io.fginc.legio.examples.Await;
@@ -159,7 +160,9 @@ public final class DurableCommand {
     }
 
     private static long scenario(int index) {
-        long shock = new SplittableRandom(SEED + index).longs(STEPS, -5, 6).sum();
+        long shock = new SplittableRandom(new SimulationSeed(SEED).forIndex(index))
+                .longs(STEPS, -5, 6)
+                .sum();
         return LongStream.of(POSITIONS).map(cents -> cents * shock / 10_000).sum();
     }
 

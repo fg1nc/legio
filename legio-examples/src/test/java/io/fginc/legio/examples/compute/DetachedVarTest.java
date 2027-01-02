@@ -16,7 +16,7 @@ class DetachedVarTest {
         assertEquals(10_000, book.size());
         var pnl = PnlVector.of(book.values().stream(), false).cents();
         assertEquals(4_000, pnl.length);
-        assertEquals(new Risk(4_079_177_639L, 4_288_635_102L), VarDemo.risk(pnl));
+        assertEquals(new Risk(3_921_127_420L, 4_098_770_584L), VarDemo.risk(pnl));
     }
 
     @Test

@@ -45,7 +45,11 @@ Here the range contains the 100 indexes from 10 to 109. The bounds must satisfy
 at most 64 indexes. The captures must be serializable. Use immutable
 data and a seed derived from the index to get the sequential result:
 `new SplittableRandom(seed.forIndex(index))`, where `seed` is a `SimulationSeed`.
-Two simulations with neighboring seeds, 1 and 2 for example, give unrelated draws.
+Two simulations with neighboring seeds, 1 and 2 for example, give unrelated draws. With `seed + index`
+instead, they would share the draws of all their indexes but one.
+The seed of an index stays the same on every version of Legio. The draws depend on the JDK: run all the members
+on the same one. `nextGaussian`, for example, changed in JDK 22. Use `StrictMath` rather than `Math` to get the same
+result on every machine.
 The departure of a member can cause the packet to be replayed. Avoid side effects.
 
 The overload with `node.executor()` blocks. It hands the results to the consumer in index order

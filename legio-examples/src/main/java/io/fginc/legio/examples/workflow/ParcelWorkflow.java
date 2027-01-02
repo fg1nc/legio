@@ -7,6 +7,7 @@ import io.fginc.legio.Topology;
 import io.fginc.legio.batch.Batch;
 import io.fginc.legio.batch.DurableBatches;
 import io.fginc.legio.batch.FrozenCode;
+import io.fginc.legio.batch.SimulationSeed;
 import io.fginc.legio.dataset.api.Dataset;
 import io.fginc.legio.dataset.api.Datasets;
 import io.fginc.legio.dataset.api.KeyedDataset;
@@ -80,7 +81,7 @@ public final class ParcelWorkflow {
 
         /** Colis en retard d'une tournée : chacun a une chance qui croît avec la distance et dépend du véhicule. */
         static int late(long seed, long index, Route route) {
-            var random = new SplittableRandom(seed + index);
+            var random = new SplittableRandom(new SimulationSeed(seed).forIndex(index));
             double risk = 0.01 + route.kilometres() / (route.vehicle().equals("vélo-cargo") ? 400.0 : 1_500.0);
             int late = 0;
             for (int parcel = 0; parcel < route.parcels(); parcel++) if (random.nextDouble() < risk) late++;
