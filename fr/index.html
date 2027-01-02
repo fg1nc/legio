@@ -33,7 +33,7 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <!-- The edge cache keeps a stylesheet or a script for hours: change the number when the file changes. -->
-    <link rel="stylesheet" href="../site.css?v=20270101" />
+    <link rel="stylesheet" href="../site.css?v=20270102" />
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -101,9 +101,10 @@
             ></a>
             <a class="btn secondary" href="https://docs.getlegio.dev/">Lire la documentation</a>
           </div>
-          <a class="release" href="https://github.com/fg1nc/legio/releases/tag/v0.10.0"
-            ><b>Bêta publique 0.10.0</b><span>Open source, licence Apache 2.0</span></a
-          >
+          <div class="release">
+            <a href="https://github.com/fg1nc/legio/releases/tag/v0.11.0"><b>Bêta publique 0.11.0</b></a>
+            <a href="https://docs.getlegio.dev/upgrade/"><span>Passer de la 0.10.0 à la 0.11.0</span></a>
+          </div>
         </div>
         <div class="art">
           <img
@@ -347,6 +348,7 @@
               >Données partagées
             </h3>
             <ul>
+              <li><a href="https://docs.getlegio.dev/getting-started-map/">Partager une map en Java</a></li>
               <li><a href="https://docs.getlegio.dev/reference/maps/">Maps partitionnées et répliquées</a></li>
               <li>
                 <a href="https://github.com/fg1nc/legio/blob/main/legio-collections/README.fr.md"
@@ -372,6 +374,7 @@
               >Calcul distribué
             </h3>
             <ul>
+              <li><a href="https://docs.getlegio.dev/getting-started-compute/">Estimer π par Monte-Carlo</a></li>
               <li><a href="https://docs.getlegio.dev/compute/">Tâches Java sur le membre qui détient une clé</a></li>
               <li>
                 <a href="https://docs.getlegio.dev/compute/#detacher-un-calcul-de-son-client"
@@ -529,7 +532,7 @@
               <code>monde</code>.
             </p>
             <p>
-              La version 0.10.0 vient du dépôt Maven public <code>maven.getlegio.dev</code>, sans compte ni
+              La version 0.11.0 vient du dépôt Maven public <code>maven.getlegio.dev</code>, sans compte ni
               jeton.
             </p>
             <a class="link" href="https://docs.getlegio.dev/modules/"
@@ -578,7 +581,7 @@ public class Demo {
                 </div>
                 <pre tabindex="0"><code>plugins { application }
 repositories { maven { url = uri("https://maven.getlegio.dev") } }
-dependencies { implementation("io.fginc.legio:legio-nuntius:0.10.0") }
+dependencies { implementation("io.fginc.legio:legio-nuntius:0.11.0") }
 application { mainClass.set("Demo") }</code></pre>
               </div>
             </div>
@@ -608,7 +611,7 @@ application { mainClass.set("Demo") }</code></pre>
     &lt;dependency&gt;
       &lt;groupId&gt;io.fginc.legio&lt;/groupId&gt;
       &lt;artifactId&gt;legio-nuntius&lt;/artifactId&gt;
-      &lt;version&gt;0.10.0&lt;/version&gt;
+      &lt;version&gt;0.11.0&lt;/version&gt;
     &lt;/dependency&gt;
   &lt;/dependencies&gt;
 &lt;/project&gt;</code></pre>

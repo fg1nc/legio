@@ -255,6 +255,7 @@ h1 em {
   color: var(--muted);
 }
 .release b {
+  display: inline-block;
   font: 600 12px/1 var(--mono);
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -264,7 +265,12 @@ h1 em {
   padding: 7px 10px;
   border-radius: 99px;
 }
-.release:hover span {
+.release a:hover,
+.release a:focus-visible {
+  color: var(--accent);
+}
+.release a:hover span,
+.release a:focus-visible span {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
