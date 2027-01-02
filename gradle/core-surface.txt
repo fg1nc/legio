@@ -962,6 +962,9 @@ io.fginc.legio.spi.KeyProvider.hmacKey(): javax.crypto.SecretKey
 io.fginc.legio.spi.KeyProvider.key(java.lang.String): javax.crypto.SecretKey
 io.fginc.legio.spi.MapJournal
 io.fginc.legio.spi.MapJournal$JournalRefusal
+io.fginc.legio.spi.MapJournal$Kept
+io.fginc.legio.spi.MapJournal$Kept.entry(java.lang.String, [B): boolean
+io.fginc.legio.spi.MapJournal$Kept.map(java.lang.String): boolean
 io.fginc.legio.spi.MapJournal$Recovery
 io.fginc.legio.spi.MapJournal$Recovery.bytes(): long
 io.fginc.legio.spi.MapJournal$Recovery.damaged(): java.util.List<java.lang.Integer>
@@ -1174,7 +1177,7 @@ io.fginc.legio.spi.PersistenceProvider$Blocks.lastAlive(): long
 io.fginc.legio.spi.PersistenceProvider$Blocks.markAlive(long): void
 io.fginc.legio.spi.PersistenceProvider.load(): io.fginc.legio.spi.PersistenceProvider
 io.fginc.legio.spi.PersistenceProvider.openBlocks(java.nio.file.Path, long, boolean): io.fginc.legio.spi.PersistenceProvider$Blocks
-io.fginc.legio.spi.PersistenceProvider.openJournal(io.fginc.legio.spi.PartitionStore, io.fginc.legio.spi.StorageDisk, io.fginc.legio.spi.MapJournal$Settings, int, java.util.function.Predicate<java.lang.String>, java.util.function.Consumer<java.lang.Runnable>, java.util.function.LongSupplier): io.fginc.legio.spi.MapJournal
+io.fginc.legio.spi.PersistenceProvider.openJournal(io.fginc.legio.spi.PartitionStore, io.fginc.legio.spi.StorageDisk, io.fginc.legio.spi.MapJournal$Settings, int, io.fginc.legio.spi.MapJournal$Kept, java.util.function.Consumer<java.lang.Runnable>, java.util.function.LongSupplier): io.fginc.legio.spi.MapJournal
 io.fginc.legio.spi.PrivateFiles
 io.fginc.legio.spi.PrivateFiles.createDirectories(java.nio.file.Path): void
 io.fginc.legio.spi.PrivateFiles.createTempDirectory(java.nio.file.Path, java.lang.String): java.nio.file.Path
