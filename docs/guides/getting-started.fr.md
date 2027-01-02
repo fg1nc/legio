@@ -8,6 +8,10 @@ Deux serveurs Legio démarrent sur votre machine avec Docker Compose. Vous écri
 
 Il vous faut [Docker](https://docs.docker.com/get-started/get-docker/) avec Compose, `curl` et les ports 8080 et 8081 libres sur votre machine. Les mêmes étapes fonctionnent [sans Docker](#sans-docker), avec les archives de la version.
 
+Ce guide crée un cluster de test. Pour conserver les données d’un cluster existant, suivez le [passage de la 0.10.0 à la 0.11.0](upgrade.fr.md).
+
+Avec un JDK 25, vous pouvez aussi démarrer sans Docker. Essayez [une map partagée](getting-started-map.fr.md) ou [le calcul de π par Monte-Carlo](getting-started-compute.fr.md).
+
 ## 1. Démarrer deux serveurs
 
 ```sh
@@ -15,7 +19,7 @@ curl -fsSLO https://raw.githubusercontent.com/fg1nc/legio/main/docker/quickstart
 docker compose -f quickstart.yaml up -d --wait
 ```
 
-La seconde commande rend la main quand les deux serveurs sont prêts. Le fichier lance deux conteneurs de l’image `ghcr.io/fg1nc/legio:0.10.0`. Le serveur `server-1` répond sur le port 8080 et `server-2` sur le port 8081. Ces deux ports ne sont ouverts que sur votre machine.
+La seconde commande rend la main quand les deux serveurs sont prêts. Le fichier fixe la version des deux conteneurs. Pour la 0.11.0, l’image est `ghcr.io/fg1nc/legio:0.11.0`. Le serveur `server-1` répond sur le port 8080 et `server-2` sur le port 8081. Ces deux ports ne sont ouverts que sur votre machine.
 
 Chaque serveur est un membre du cluster. Il héberge une partie des données et sert l’API HTTP et la console web. Aucun des deux ne dirige l’autre.
 
@@ -35,7 +39,7 @@ curl "http://localhost:8080/info?format=text"
 ```
 
 ```text
-Cluster 'quickstart', version 0.10.0, 271 partitions, 1 backup, redundancy SAFE
+Cluster 'quickstart', version 0.11.0, 271 partitions, 1 backup, redundancy SAFE
   MEMBER                            ROLE  STATE  PRIMARIES  BACKUPS  ENTRIES  BYTES  BACKUP ENTRIES  BACKUP BYTES
   172.22.0.2:5701 (1fcdde9a)        data  ALIVE        124      147        0    0 B               1          16 B
   172.22.0.3:5701 (b4371f6c) local  data  ALIVE        147      124        1   16 B               0           0 B
@@ -91,7 +95,7 @@ Les données de cet essai étaient en mémoire et disparaissent avec les contene
 
 ## Sans Docker
 
-Téléchargez les archives `legio-server` et `legio-console` de la [version 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0) pour votre système, puis décompressez-les. Java est inclus.
+Téléchargez les archives `legio-server` et `legio-console` de la [version 0.11.0](https://github.com/fg1nc/legio/releases/tag/v0.11.0) pour votre système, puis décompressez-les. Java est inclus.
 
 | Système | Lanceur du serveur |
 | --- | --- |

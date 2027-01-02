@@ -8,6 +8,10 @@ Two Legio servers start on your machine with Docker Compose. You write a value t
 
 You need [Docker](https://docs.docker.com/get-started/get-docker/) with Compose, `curl`, and ports 8080 and 8081 free on your machine. The same steps work [without Docker](#without-docker), with the release archives.
 
+This guide creates a test cluster. To keep the data in an existing cluster, follow the [upgrade from 0.10.0 to 0.11.0](upgrade.md).
+
+With a JDK 25, you can also start without Docker. Try [a shared map](getting-started-map.md) or [a Monte Carlo estimate of π](getting-started-compute.md).
+
 ## 1. Start two servers
 
 ```sh
@@ -15,7 +19,7 @@ curl -fsSLO https://raw.githubusercontent.com/fg1nc/legio/main/docker/quickstart
 docker compose -f quickstart.yaml up -d --wait
 ```
 
-The second command returns when both servers are ready. The file starts two containers of the image `ghcr.io/fg1nc/legio:0.10.0`. `server-1` answers on port 8080 and `server-2` on port 8081. Both ports are open on your machine only.
+The second command returns when both servers are ready. The file pins the version of both containers. For 0.11.0 the image is `ghcr.io/fg1nc/legio:0.11.0`. `server-1` answers on port 8080 and `server-2` on port 8081. Both ports are open on your machine only.
 
 Each server is a member of the cluster. It holds part of the data and serves the HTTP API and the web console. Neither one leads the other.
 
@@ -35,7 +39,7 @@ curl "http://localhost:8080/info?format=text"
 ```
 
 ```text
-Cluster 'quickstart', version 0.10.0, 271 partitions, 1 backup, redundancy SAFE
+Cluster 'quickstart', version 0.11.0, 271 partitions, 1 backup, redundancy SAFE
   MEMBER                            ROLE  STATE  PRIMARIES  BACKUPS  ENTRIES  BYTES  BACKUP ENTRIES  BACKUP BYTES
   172.22.0.2:5701 (eacba79c)        data  ALIVE        153      118        1   14 B               0           0 B
   172.22.0.3:5701 (0eb4054a) local  data  ALIVE        118      153        0    0 B               1          14 B
@@ -91,7 +95,7 @@ The data of this trial lived in memory and goes away with the containers. To get
 
 ## Without Docker
 
-Download the `legio-server` and `legio-console` archives of [release 0.10.0](https://github.com/fg1nc/legio/releases/tag/v0.10.0) for your system and unpack them. Java is included.
+Download the `legio-server` and `legio-console` archives of [release 0.11.0](https://github.com/fg1nc/legio/releases/tag/v0.11.0) for your system and unpack them. Java is included.
 
 | System | Server launcher |
 | --- | --- |

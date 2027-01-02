@@ -19,6 +19,9 @@ près des données. Le cœur fonctionne avec un JDK 25, sans dépendance externe
 
 ## Démarrer
 
+Vous utilisez déjà Legio ? Pour [passer de la 0.10.0 à la 0.11.0](docs/guides/upgrade.fr.md),
+sauvegardez vos données et prévoyez un arrêt complet du cluster.
+
 Il vous faut Docker. Deux serveurs démarrent sur votre machine. Chacun sert l’API HTTP et la console web.
 
 **1. Lancer un cluster**
@@ -73,6 +76,30 @@ de l’étape 2 fonctionnent telles quelles. Dans le terminal de la console, `ge
 renvoie aussi `monde`.
 
 </details>
+
+## Premiers pas en Java
+
+Avec un JDK 25, lancez ces commandes à la racine du dépôt. Chaque démo ouvre deux membres locaux dans la même JVM, puis les ferme. Vous pouvez les essayer sans Docker.
+
+### Map · Partager une commande
+
+```bash
+./gradlew demo -Pdemo=map
+```
+
+Un membre écrit la commande `A-42` et l’autre la lit dans la map `orders`. Quand le second l’expédie, le premier lit `SHIPPED`. Les deux membres incrémentent ensuite quatre compteurs pour un total de 400.
+
+[Écrire votre première map en Java](docs/guides/getting-started-map.fr.md)
+
+### Compute · Estimer π par Monte-Carlo
+
+```bash
+./gradlew demo -Pdemo=batch-monte-carlo
+```
+
+Deux membres testent un million de points du carré unité. Avec la graine `2026`, 784 953 vérifient `x² + y² ≤ 1`. Le quart de disque occupe une fraction π/4 du carré, donc **π ≈ 4 × 784 953 / 1 000 000 = 3,139812**. La démo vérifie le compteur par un calcul séquentiel.
+
+[Écrire le calcul distribué en Java](docs/guides/getting-started-compute.fr.md)
 
 ## Utiliser Legio depuis Java
 
