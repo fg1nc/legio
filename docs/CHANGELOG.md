@@ -8,6 +8,11 @@
 
 ### Before you upgrade
 
+- Rename HTTP clients and JDBC readers called `anonymous`, `unauthenticated` or `audit`, and JDBC
+  readers called `operator`.
+  These names are reserved for the audit log. Use at least 16 characters for embedded JDBC
+  reader passwords and TLS 1.3 for JDBC over HTTPS.
+
 - **Stop all the members before you change versions.** 0.11.0 checks a deletion
   on all the copies. Protocol 4 prevents a 0.10.0 member from confirming the deletion
   on the primary alone. Finish the batches and workflows in progress, back up the maps and make a cold copy

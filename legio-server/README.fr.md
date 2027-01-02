@@ -560,8 +560,8 @@ version. Une extension ne peut pas encore ajouter de route HTTP, ni connecter un
 **Connexion.** Le pilote Legio envoie `user` et `password` en HTTP Basic à chaque requête, pages suivantes comprises.
 Un compte de `LEGIO_JDBC_READERS` est reconnu en premier. Sinon, chaque `SignIn` reçoit la requête, avec l’en-tête
 `Authorization: Basic …`. Une extension qui ne lit que des jetons `Bearer` refuse donc les connexions du pilote.
-Un appelant inconnu reçoit 401 (SQLState `28000`). Après dix échecs depuis une même adresse, les essais auprès des extensions
-ralentissent comme pour [l’API HTTP](../docs/reference/security.fr.md#sécurité), avec un compteur séparé.
+Un appelant inconnu reçoit 401 (SQLState `28000`). JDBC applique [les limites HTTP](../docs/reference/security.fr.md#sécurité)
+aux lecteurs et aux extensions, avec ses propres compteurs. Le serveur répond 429 pendant le délai.
 
 Les droits de `Access` s’appliquent à la table du même nom. Ils sont relus à chaque requête, pages suivantes comprises.
 

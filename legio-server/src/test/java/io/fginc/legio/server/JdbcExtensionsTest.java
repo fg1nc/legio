@@ -648,4 +648,17 @@ class JdbcExtensionsTest {
         // A refusal is recorded after its answer: the last two can be in any order.
         assertEquals(1, Collections.frequency(directory.taken(), "unauthenticated data.sql.connect[] refused 429"));
     }
+
+    @Test
+    void readersAndExtensionsShareOneLimitAndSuccessfulReadersResetIt() throws Exception {
+        serve("LEGIO_JDBC_READERS", "desk:" + PASSWORD + ":prices");
+        for (int i = 0; i < 9; i++)
+            assertEquals("28000", state(() -> connect("unknown").close()));
+        connect("desk").close();
+        for (int i = 0; i < 10; i++)
+            assertEquals("28000", state(() -> connect("unknown").close()));
+        assertEquals("08001", state(() -> connect("desk").close()));
+        awaitOperations(21);
+        assertEquals(1, Collections.frequency(directory.taken(), "unauthenticated data.sql.connect[] refused 429"));
+    }
 }

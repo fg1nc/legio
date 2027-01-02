@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpPrincipal;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.jdbc.server.JdbcRights;
+import io.fginc.legio.jdbc.server.internal.AccountNames;
 import io.fginc.legio.server.spi.Access;
 import java.io.IOException;
 import java.util.HashMap;
@@ -117,7 +118,7 @@ final class MapAccess extends HttpPrincipal {
     }
 
     static MapAccess client(String name, String policy) {
-        if (!name.matches("[A-Za-z0-9._-]+") || name.equals("operator")) throw invalid();
+        if (!name.matches("[A-Za-z0-9._-]+") || AccountNames.reserved(name)) throw invalid();
         Map<String, Boolean> grants = new HashMap<>();
         Map<String, Boolean> batches = new HashMap<>();
         boolean metrics = false;

@@ -99,14 +99,14 @@ class JdbcBatchTest {
         try (var node = JdbcDemo.member("batch-" + UUID.randomUUID(), TestPorts.free(1)[0]);
                 var server = JdbcServer.on(node)
                         .bind(new InetSocketAddress("127.0.0.1", 0))
-                        .reader("writer", "pw"::equals, "items")
+                        .reader("writer", "pw-test-only-123456"::equals, "items")
                         .writableTables("writer", "items", "other")
-                        .reader("view", "pw"::equals, "items")
+                        .reader("view", "pw-test-only-123456"::equals, "items")
                         .start()) {
             String url = "jdbc:legio://127.0.0.1:" + server.address().getPort();
-            try (var c = DriverManager.getConnection(url, "writer", "pw");
+            try (var c = DriverManager.getConnection(url, "writer", "pw-test-only-123456");
                     var s = c.createStatement();
-                    var viewer = DriverManager.getConnection(url, "view", "pw");
+                    var viewer = DriverManager.getConnection(url, "view", "pw-test-only-123456");
                     var read = viewer.createStatement()) {
                 assertEquals(
                         "0A000",

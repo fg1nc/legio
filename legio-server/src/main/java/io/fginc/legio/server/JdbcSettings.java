@@ -3,6 +3,7 @@ package io.fginc.legio.server;
 import io.fginc.legio.LegioConfig;
 import io.fginc.legio.LegioNode;
 import io.fginc.legio.jdbc.server.JdbcServer;
+import io.fginc.legio.jdbc.server.internal.AccountNames;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +53,7 @@ record JdbcSettings(
                         || (parts.length >= 4 && !parts[3].startsWith("write="))
                         || (parts.length == 5 && !parts[4].startsWith("destroy="))
                         || !parts[0].matches("[a-zA-Z0-9._-]+")
+                        || AccountNames.reserved(parts[0])
                         || readers.containsKey(parts[0])
                         || parts[1].isBlank()
                         || parts[1].length() < HttpSecurity.MIN_TOKEN_LENGTH) {

@@ -560,8 +560,8 @@ version. An extension cannot yet add an HTTP route, nor sign a user in with a co
 **Sign-in.** The Legio driver sends `user` and `password` as HTTP Basic with each request, following pages included.
 A `LEGIO_JDBC_READERS` account is recognized first. Otherwise, each `SignIn` receives the request, with the
 `Authorization: Basic …` header. An extension that reads only `Bearer` tokens therefore refuses the connections of the driver.
-An unknown caller receives 401 (SQLState `28000`). After ten failures from the same address, the attempts against the extensions
-slow down as for [the HTTP API](../docs/reference/security.md#security), with a separate counter.
+An unknown caller receives 401 (SQLState `28000`). JDBC applies [the HTTP limits](../docs/reference/security.md#security)
+to both readers and extensions, with its own counters. The server responds with 429 during the delay.
 
 The rights of `Access` apply to the table with the same name. They are read again on each request, following pages included.
 
