@@ -310,33 +310,18 @@ class MetricsAccessTest {
     void anUnknownCallerIsChallengedOnTheMetricsAndEverywhereElse() throws Exception {
         var all = new ArrayList<>(routes());
         all.add(new Route("GET", "/metrics", true));
-        // A successful operator request resets the peer delay, not the listener-wide window.
-        // Keep this matrix of refusals separate from the listener used by the other tests.
-        var security = HttpSecurity.fromEnvironment(
-                Map.of("LEGIO_HTTP_TOKEN", OPERATOR, "LEGIO_HTTP_CLIENTS", "prometheus:" + METRICS + ":metrics"));
-        try (var target = HttpApi.start(legio, 0, false, true, security, null)) {
-            for (Route route : all) {
+        for (Route route : all) {
+            // Start each route with a successful sign-in, so we test the challenge before backoff.
+            assertEquals(200, send("GET", "/members", OPERATOR).statusCode());
+            for (String token : new String[] {null, "test-metrics-credentia", METRICS + "x", ""}) {
+                var refused = send(route.method(), route.path(), token);
+                assertEquals(401, refused.statusCode(), route + " " + token);
                 assertEquals(
-                        200, afterBackoff(target, "GET", "/members", OPERATOR).statusCode());
-                for (String token : new String[] {null, "test-metrics-credentia", METRICS + "x", ""}) {
-                    var refused = afterBackoff(target, route.method(), route.path(), token);
-                    assertEquals(401, refused.statusCode(), route + " " + token);
-                    assertEquals(
-                            "Bearer realm=\"legio\"",
-                            refused.headers().firstValue("WWW-Authenticate").orElseThrow());
-                    assertFalse(refused.body().contains("legio_"), route.path());
-                }
+                        "Bearer realm=\"legio\"",
+                        refused.headers().firstValue("WWW-Authenticate").orElseThrow());
+                assertFalse(refused.body().contains("legio_"), route.path());
             }
         }
-    }
-
-    private static HttpResponse<String> afterBackoff(HttpApi target, String method, String path, String token)
-            throws Exception {
-        var answer = send(target, method, path, token);
-        if (answer.statusCode() != 429) return answer;
-        assertEquals("1", answer.headers().firstValue("Retry-After").orElseThrow());
-        Thread.sleep(1000);
-        return send(target, method, path, token);
     }
 
     @Test

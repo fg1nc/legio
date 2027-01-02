@@ -245,8 +245,7 @@ Successful authentication (even when access then returns 403) or one minute with
 resets the count. Health probes stay open.
 
 Each server tracks up to 4,096 IPv4 addresses or IPv6 /64 prefixes, evicting the oldest failure first.
-While the last second contains at least 64 failures across all sources, all protected routes return
-429, even for a valid token. A successful sign-in only resets its own source counter.
+The failures of one source never delay another. A successful sign-in only resets its own source counter.
 The address comes from the connection. Clients behind the same proxy share the delay, even
 with a valid token. Apply per-client limits at the proxy too. Forwarded headers do not change
 the address used by Legio.
@@ -307,8 +306,8 @@ checks the caller of each request.
 - The operation audit of an extension also covers JDBC: connections, reads, writes, schema changes and
   refusals, with the actor and the result. It never holds the SQL text or the values.
 - JDBC uses the same delays as HTTP with separate counters shared by named readers and extensions.
-  JDBC over HTTPS requires TLS 1.3. The audit names `anonymous`, `unauthenticated` and `audit`
-  are also reserved for JDBC readers.
+  JDBC over HTTPS requires TLS 1.3. The names `operator`, `anonymous`, `unauthenticated`
+  and `audit` are also reserved for JDBC readers.
 
 **Metrics only.** `metrics` lets a client read `GET /metrics` on each server, and nothing else: neither
 maps, nor files, nor logs, nor cluster views, nor administration (403 everywhere outside `/health`).

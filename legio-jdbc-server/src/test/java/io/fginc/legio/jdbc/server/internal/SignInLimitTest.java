@@ -48,21 +48,15 @@ class SignInLimitTest {
     }
 
     @Test
-    void aggregateFailuresExpireAfterOneSecondAndAreLocalToOneListener() throws Exception {
+    void failuresOfOtherSourcesNeverRefuseACaller() throws Exception {
         var limit = new SignInLimit(null);
-        var other = InetAddress.getByName("192.0.2.100");
-        long second = TimeUnit.SECONDS.toNanos(1);
-        for (int i = 0; i < 64; i++) {
-            var peer = InetAddress.getByName("192.0.2." + i);
-            assertEquals(0, limit.retryAfter(other, i));
-            limit.failed(peer, i);
-            limit.clear(peer);
+        var caller = InetAddress.getByName("192.0.2.200");
+        for (int i = 0; i < 100; i++) {
+            limit.failed(InetAddress.getByName("198.51.100.1"), 0);
+            limit.failed(InetAddress.getByName("198.51.100." + (i + 2)), 0);
+            limit.failed(InetAddress.getByName("2001:db8:0:" + i + "::1"), 0);
         }
-        assertEquals(1, limit.retryAfter(other, second - 1));
-        assertEquals(0, new SignInLimit(null).retryAfter(other, second - 1));
-        assertEquals(0, limit.retryAfter(other, second));
-        limit.failed(other, second);
-        assertEquals(1, limit.retryAfter(other, second));
-        assertEquals(0, limit.retryAfter(other, second + 1));
+        assertEquals(30, limit.retryAfter(InetAddress.getByName("198.51.100.1"), 0));
+        assertEquals(0, limit.retryAfter(caller, 0));
     }
 }

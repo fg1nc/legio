@@ -8,7 +8,10 @@ import java.nio.ByteBuffer;
 import java.util.LinkedHashMap;
 import java.util.concurrent.TimeUnit;
 
-/** One instance per listener, around the final decision of all its authenticators. */
+/**
+ * One instance per listener, around the final decision of all its authenticators. Each source has its own count:
+ * the failures of one never refuse another.
+ */
 public final class SignInLimit extends Authenticator {
     private static final int MAX_PEERS = 4096;
     private static final int THRESHOLD = 10;
@@ -18,10 +21,6 @@ public final class SignInLimit extends Authenticator {
 
     private final Authenticator delegate;
     private final LinkedHashMap<Object, Failures> failures = new LinkedHashMap<>();
-    // The last 64 failures across all sources. A single success must not erase this history.
-    private final long[] recent = new long[64];
-    private int next;
-    private boolean full;
 
     private static Object source(InetAddress peer) {
         // Keep IPv4 addresses distinct. For IPv6 only the first 64 bits identify the network.
@@ -54,25 +53,19 @@ public final class SignInLimit extends Authenticator {
     }
 
     synchronized long retryAfter(InetAddress peer, long now) {
-        long global = full && now - recent[next] < TimeUnit.SECONDS.toNanos(1) ? 1 : 0;
         Failures previous = failures.get(source(peer));
-        if (previous == null) return global;
+        if (previous == null) return 0;
         long elapsed = now - previous.last();
         if (elapsed >= EXPIRY) {
             failures.remove(source(peer));
-            return global;
+            return 0;
         }
-        if (previous.count() < THRESHOLD) return global;
+        if (previous.count() < THRESHOLD) return 0;
         long delay = Math.min(30, 1L << (previous.count() - THRESHOLD));
-        return Math.max(global, delay - TimeUnit.NANOSECONDS.toSeconds(elapsed));
+        return Math.max(0, delay - TimeUnit.NANOSECONDS.toSeconds(elapsed));
     }
 
     synchronized void failed(InetAddress peer, long now) {
-        recent[next++] = now;
-        if (next == recent.length) {
-            next = 0;
-            full = true;
-        }
         Object key = source(peer);
         Failures previous = failures.remove(key);
         int count =

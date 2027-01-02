@@ -8,7 +8,8 @@
 
 ### Avant de mettre à jour
 
-- Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`.
+- Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`, et les
+  lecteurs JDBC appelés `operator`.
   Ces noms sont réservés au journal. Utilisez des mots de passe d’au moins 16 caractères
   pour les lecteurs JDBC embarqués et TLS 1.3 pour JDBC en HTTPS.
 
@@ -136,10 +137,6 @@ Deuxième bêta publique. Cette version complète les objets distribués, donne 
 encore évoluer.
 
 ### Avant de mettre à jour
-
-- Renommez les clients HTTP et lecteurs JDBC appelés `anonymous`, `unauthenticated` ou `audit`.
-  Ces noms sont réservés au journal. Utilisez des mots de passe d’au moins 16 caractères
-  pour les lecteurs JDBC embarqués et TLS 1.3 pour JDBC en HTTPS.
 
 - **Arrêtez tous les membres, puis relancez-les en 0.10.0** avec les mêmes répertoires. Les maps persistantes et l’état
   CP s’ouvrent sans conversion. Finissez d’abord les lots durables en cours. La page

@@ -53,8 +53,8 @@ The detailed traces of Calcite can contain the bound values. Keep this service f
 network, protect the port and apply connection and duration limits at the network level.
 The anonymous local mode is incompatible with named readers.
 A named reader needs a password of at least 16 characters, including when embedded. The verifier
-never receives shorter passwords. Rename any reader named `anonymous`, `unauthenticated` or `audit`
-before upgrading. HTTPS requires TLS 1.3. Readers and extensions share the listener’s
+never receives shorter passwords. Rename any reader named `operator`, `anonymous`,
+`unauthenticated` or `audit` before upgrading. HTTPS requires TLS 1.3. Readers and extensions share the listener’s
 [sign-in limits](../docs/reference/security.md#security).
 
 For a directory, `.signIn(authenticator, rights)` recognizes other callers after the named readers.

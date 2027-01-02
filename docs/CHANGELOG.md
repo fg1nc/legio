@@ -8,7 +8,8 @@
 
 ### Before you upgrade
 
-- Rename HTTP clients and JDBC readers called `anonymous`, `unauthenticated` or `audit`.
+- Rename HTTP clients and JDBC readers called `anonymous`, `unauthenticated` or `audit`, and JDBC
+  readers called `operator`.
   These names are reserved for the audit log. Use at least 16 characters for embedded JDBC
   reader passwords and TLS 1.3 for JDBC over HTTPS.
 
@@ -137,10 +138,6 @@ to a member and to an HTTP client, and adds durable workflows. The APIs and the 
 still change.
 
 ### Before you upgrade
-
-- Rename HTTP clients and JDBC readers called `anonymous`, `unauthenticated` or `audit`.
-  These names are reserved for the audit log. Use at least 16 characters for embedded JDBC
-  reader passwords and TLS 1.3 for JDBC over HTTPS.
 
 - **Stop all the members, then restart them in 0.10.0** with the same directories. Persistent maps and the CP
   state open without conversion. First finish the durable batches in progress. The page

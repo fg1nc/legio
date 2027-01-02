@@ -118,7 +118,7 @@ final class MapAccess extends HttpPrincipal {
     }
 
     static MapAccess client(String name, String policy) {
-        if (!name.matches("[A-Za-z0-9._-]+") || name.equals("operator") || AccountNames.reserved(name)) throw invalid();
+        if (!name.matches("[A-Za-z0-9._-]+") || AccountNames.reserved(name)) throw invalid();
         Map<String, Boolean> grants = new HashMap<>();
         Map<String, Boolean> batches = new HashMap<>();
         boolean metrics = false;

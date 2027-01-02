@@ -322,7 +322,7 @@ class JdbcServerTest {
 
     @Test
     void systemAuditNamesCannotBeReaders() {
-        for (String name : List.of("anonymous", "unauthenticated", "audit")) {
+        for (String name : List.of("operator", "anonymous", "unauthenticated", "audit")) {
             assertThrows(IllegalArgumentException.class, () -> builder().reader(name, value -> true, "orders"));
         }
     }

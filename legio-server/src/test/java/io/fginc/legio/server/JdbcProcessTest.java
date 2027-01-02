@@ -140,13 +140,13 @@ class JdbcProcessTest {
         String password = "jdbc-accounts-12345";
         var file = Files.writeString(
                 dir.resolve("grants"),
-                "operator:" + password + ":clients:write=clients:destroy=clients\n"
+                "manager:" + password + ":clients:write=clients:destroy=clients\n"
                         + "editor:" + password + ":clients:write=clients\n"
                         + "auditor:" + password + ":clients\n");
         start("--jdbc", "--jdbc-readers-file=" + file);
         ready();
         String url = "jdbc:legio://127.0.0.1:" + ports[2];
-        try (var operator = DriverManager.getConnection(url, "operator", password);
+        try (var operator = DriverManager.getConnection(url, "manager", password);
                 var editor = DriverManager.getConnection(url, "editor", password);
                 var auditor = DriverManager.getConnection(url, "auditor", password);
                 var admin = operator.createStatement();
@@ -237,6 +237,7 @@ class JdbcProcessTest {
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_MAX_ROWS", "0"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_BIND_ADDRESS", "0.0.0.0"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", ""),
+                Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "operator:supersecret123456:orders"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "anonymous:supersecret123456:orders"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "unauthenticated:supersecret123456:orders"),
                 Map.of("LEGIO_JDBC", "true", "LEGIO_JDBC_READERS", "audit:supersecret123456:orders"),

@@ -54,7 +54,7 @@ de confiance, protégez le port et appliquez des limites de connexions et de dur
 Le mode local anonyme est incompatible avec les lecteurs nommés.
 Un lecteur nommé exige un mot de passe d’au moins 16 caractères, même en mode embarqué.
 Le vérificateur ne reçoit jamais les mots de passe plus courts. Renommez tout lecteur nommé
-`anonymous`, `unauthenticated` ou `audit` avant la mise à jour. HTTPS exige TLS 1.3.
+`operator`, `anonymous`, `unauthenticated` ou `audit` avant la mise à jour. HTTPS exige TLS 1.3.
 Les lecteurs et les extensions partagent les [limites de connexion](../docs/reference/security.fr.md#sécurité) du serveur JDBC.
 
 Pour un annuaire, `.signIn(authenticator, droits)` reconnaît d’autres appelants après les lecteurs nommés.

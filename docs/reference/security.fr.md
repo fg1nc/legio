@@ -245,10 +245,9 @@ par `Retry-After`. Le délai commence à une seconde et double à chaque nouveau
 d’un refus 403) ou une minute sans nouveau 401 remet le compteur à zéro. Les sondes restent accessibles.
 
 Le serveur compte les échecs par adresse IPv4 ou préfixe IPv6 /64. Il garde jusqu’à 4 096
-compteurs et retire celui dont le dernier échec est le plus ancien. Après 64 échecs en une
-seconde, il répond aussi 429 à tous les clients des routes protégées tant que ce seuil
-est atteint sur la dernière seconde. Une connexion réussie remet à zéro le compteur de sa
-source uniquement. Les sondes restent disponibles. L’adresse est celle de la connexion. Les clients derrière
+compteurs et retire celui dont le dernier échec est le plus ancien. Les échecs d’une source ne
+ralentissent jamais les autres. Une connexion réussie remet à zéro le compteur de sa
+source uniquement. L’adresse est celle de la connexion. Les clients derrière
 un même proxy partagent le délai, même avec un jeton valide. Limitez aussi les tentatives
 par client sur le proxy. Les en-têtes de transfert ne changent pas l’adresse retenue par Legio.
 
@@ -311,7 +310,7 @@ vérifie l’appelant à chaque requête.
   refus, avec l’acteur et le résultat. Le texte SQL et les valeurs n’y figurent jamais.
 - JDBC applique les mêmes délais que HTTP, avec ses propres compteurs. Les lecteurs nommés
   et les extensions partagent ces compteurs. JDBC en HTTPS exige TLS 1.3. Les noms
-  `anonymous`, `unauthenticated` et `audit` sont réservés aussi pour les lecteurs JDBC.
+  `operator`, `anonymous`, `unauthenticated` et `audit` sont réservés aussi pour les lecteurs JDBC.
 
 **Métriques seulement.** `metrics` laisse un client lire `GET /metrics` sur chaque serveur, et rien d’autre : ni
 maps, ni fichiers, ni logs, ni vues du cluster, ni administration (403 partout hors `/health`).
