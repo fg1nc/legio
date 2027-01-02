@@ -205,7 +205,7 @@ function createMapExplorer(read, choose, quoted) {
       page = selected = null;
       rows = [];
       options.replaceChildren();
-      error = failure.message || "Lecture impossible";
+      error = requestMessage(failure);
       follow.checked = false;
     }
     display();

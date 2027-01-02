@@ -149,7 +149,7 @@ class WebConsoleTest {
                         HttpResponse.BodyHandlers.ofString());
                 assertEquals(401, res.statusCode(), path + token);
                 assertEquals(
-                        "Missing or wrong token: open the URL that legio-console printed\n",
+                        "Session absente ou invalide. Ouvrez le lien affiché par legio-console.\n",
                         res.body(),
                         "nothing else");
             }
@@ -293,7 +293,7 @@ class WebConsoleTest {
         // Another user who read the link gets nothing.
         HttpResponse<String> again = get(page.url());
         assertEquals(401, again.statusCode());
-        assertTrue(again.body().contains("already used"), again.body());
+        assertTrue(again.body().contains("déjà été utilisé"), again.body());
         assertTrue(again.headers().firstValue("Set-Cookie").isEmpty());
         // The browser that holds the session may reload the URL.
         assertEquals(200, withCookie(page.url(), cookie).statusCode());
@@ -645,6 +645,21 @@ class WebConsoleTest {
             browser.navigate(web().url());
             browser.navigate(base(web()) + "/#logs");
             browser.await("!!document.querySelector('.log-lines')", "true"::equals);
+            browser.eval("""
+                    (() => {
+                      const original = window.fetch;
+                      window.fetch = (url, init) => url === '/api/run'
+                        ? Promise.resolve(Response.json({code: 3, errors:
+                            "log failed: IOException: Set LEGIO_TOKEN_FILE to the operator token file"}))
+                        : original(url, init);
+                      document.querySelector('.log-lines').parentNode.querySelector('form').requestSubmit();
+                    })()
+                    """);
+            browser.await(
+                    "document.querySelector('.log-lines').parentNode.querySelector('.error[role=alert]')?.innerText",
+                    text -> text.contains("Accès refusé")
+                            && text.contains("LEGIO_TOKEN_FILE")
+                            && !text.contains("IOException"));
             browser.eval(
                     "document.querySelector('.log-lines').parentNode.querySelector('input[type=checkbox]').click()");
             assertEquals("false", browser.eval("document.querySelector('input[type=datetime-local]').disabled"));
@@ -652,6 +667,39 @@ class WebConsoleTest {
                     "true",
                     browser.eval(
                             "document.querySelector('.log-lines').parentNode.querySelectorAll('input[type=checkbox]')[1].disabled"));
+        }
+    }
+
+    @Test
+    void failuresOfTheServerAndTheConnectionHaveDifferentMessages(@TempDir Path dir) throws Exception {
+        var executable = HeadlessBrowser.find();
+        Assumptions.assumeTrue(executable.isPresent(), "Headless browser unavailable");
+        try (var browser = HeadlessBrowser.start(executable.get(), dir.resolve("errors"));
+                var server = io.fginc.legio.server.HttpApi.local(started.getFirst())) {
+            browser.navigate("http://127.0.0.1:" + server.port() + "/#datasets");
+            browser.await("!!document.querySelector('.job-search')", "true"::equals);
+            browser.eval("""
+                    (() => {
+                      const original = window.fetch;
+                      window.code = 403;
+                      window.fetch = (url, init) => {
+                        if (url === '/api/datasets/jobs') return Promise.resolve(
+                          Response.json({error: 'Internal details'}, {status: window.code}));
+                        if (url.startsWith('/info') && window.offline) throw new TypeError('Failed to fetch');
+                        return original(url, init);
+                      };
+                      tick();
+                    })()
+                    """);
+            String error = "document.querySelector('#view .empty .error')?.innerText";
+            browser.await(error, "Accès refusé. Vérifiez vos droits."::equals);
+            browser.eval("(window.code = 500, tick())");
+            browser.await(error, "Erreur du serveur (HTTP 500)."::equals);
+            browser.eval("(window.offline = true, tick())");
+            String notice = browser.await(
+                    "document.querySelector('#view').innerText", text -> text.contains("Données figées depuis"));
+            assertTrue(notice.contains("Nœud injoignable"), notice);
+            assertFalse(notice.contains("Failed to fetch") || notice.contains("Internal details"), notice);
         }
     }
 
@@ -1706,7 +1754,9 @@ class WebConsoleTest {
                           };
                         })()
                         """);
-                browser.await("document.querySelector('.map-entries .error')?.innerText", "Access denied"::equals);
+                browser.await(
+                        "document.querySelector('.map-entries .error')?.innerText",
+                        "Accès refusé. Vérifiez vos droits."::equals);
                 assertEquals("false", browser.eval("document.querySelector('#follow-page').checked"));
                 assertEquals(
                         "false",

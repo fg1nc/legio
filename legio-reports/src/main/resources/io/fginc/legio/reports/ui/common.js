@@ -10,12 +10,12 @@
 const SECTIONS = [
   ["Accueil", [["cluster", "Accueil"]]],
   ["Membres", [["members", "Liste"], ["network", "Liaisons"], ["flux", "Flux"], ["cp", "Consensus"],
-    ["maintenance", "Redémarrage"], ["trust", "Accès"]]],
+    ["maintenance", "Redémarrage"], ["trust", "Nœuds autorisés"]]],
   ["Partitions", [["partitions", "Grille"], ["balance", "Équilibre"], ["transfers", "Transferts"]]],
   ["Données", [["maps", "Maps"], ["files", "Fichiers"], ["structures", "Structures"]]],
-  ["Calculs", [["datasets", "Jobs"], ["jobs", "Détachés"], ["tasks", "Tâches"], ["batches", "Lots"], ["streams", "Flux continus"], ["sql", "SQL Studio"], ["compute", "Lancer"], ["apps", "Applications"]]],
+  ["Calculs", [["datasets", "Exécutions"], ["jobs", "Détachés"], ["tasks", "Tâches"], ["batches", "Lots"], ["streams", "Flux continus"], ["sql", "SQL Studio"], ["compute", "Lancer"], ["apps", "Applications"]]],
   ["Workflows", [["workflows", "Workflows"]]],
-  ["Journal", [["events", "Journal"], ["logs", "Logs"]]],
+  ["Journal", [["events", "Journal"], ["logs", "Journaux des membres"]]],
 ];
 const sectionOf = view => SECTIONS.find(([, tabs]) => tabs.some(([v]) => v === view));
 
@@ -146,11 +146,28 @@ function graft(shown, next) {
   return shown;
 }
 
+/** Keep the diagnostic on the error for callers, but show a reason in the language of the page. */
+function requestMessage({ status, name, expired, message, code }) {
+  if (expired) return message;
+  if (code && /LEGIO_TOKEN_FILE|operator token/i.test(message))
+    return "Accès refusé. Indiquez le fichier du jeton opérateur dans LEGIO_TOKEN_FILE au démarrage de la console.";
+  if (status === 401 || status === 403 || code === 4) return "Accès refusé. Vérifiez vos droits.";
+  if (name === "TimeoutError" || status === 408 || status === 504) return "Délai de réponse dépassé.";
+  if (status === 404) return "Ressource introuvable.";
+  if (status === 429) return "Trop de requêtes. Patientez avant de réessayer.";
+  if (status >= 500) return `Erreur du serveur (HTTP ${status}).`;
+  if (status >= 400) return `Requête refusée (HTTP ${status}). Vérifiez les paramètres.`;
+  if (name === "TypeError") return "Nœud injoignable. Vérifiez la connexion.";
+  if (name === "SyntaxError") return "Réponse illisible du serveur.";
+  if (code === 3) return "Échec de la communication avec le serveur.";
+  return "Lecture impossible.";
+}
+
 /** The JSON of an answer; a refusal is thrown with the message of the server and its status. */
 async function getJson(url, init) {
   const res = await fetch(url, { ...init, headers: { Accept: "application/json" } });
   let body = null;
-  try { body = await res.json(); } catch (e) { /* not JSON */ }
+  try { body = await res.json(); } catch (e) { if (res.ok && res.status !== 204) throw e; }
   if (!res.ok) throw Object.assign(new Error((body && body.error) || `${res.status} ${res.statusText}`), { status: res.status });
   return body;
 }
@@ -683,7 +700,7 @@ function partitionPanel(info, members, id, onSelect) {
 }
 
 function loading(error) {
-  return page(null, h("div", { class: "empty" }, error ? h("span", { class: "error" }, "Nœud injoignable : " + error) : "Chargement…"));
+  return page(null, h("div", { class: "empty" }, error ? h("span", { class: "error", role: "alert" }, error) : "Chargement…"));
 }
 
 // ---------------------------------------------------------------- map comparison
@@ -693,7 +710,7 @@ function mapOverview(request, opener) {
   function load(group, offset) {
     const next = state.mapOverview = { group, offset };
     request("/api/maps?shared=true&details=overview&group=" + group + "&offset=" + offset)
-      .then(data => { next.data = data; }, error => { next.error = error.message; })
+      .then(data => { next.data = data; }, error => { next.error = requestMessage(error); })
       .finally(() => { if (next === state.mapOverview && route().view === "maps") render(); });
   }
   if (!state.mapOverview) load("apps", 0);
@@ -842,7 +859,7 @@ function jobLookup(id, attempts, request) {
         else expire();
       }
     } catch (e) {
-      entry.error = e.message === "Dataset action access denied" ? "Ce membre ne peut pas lire le résultat." : e.message;
+      entry.error = e.status === 403 ? "Ce membre ne peut pas lire le résultat." : requestMessage(e);
     } finally { entry.loading = false; refresh(); }
   }
   async function events() {
@@ -911,7 +928,7 @@ function jobPage(jobs, id, search) {
     if (!members.has(m.uuid)) members.set(m.uuid, { ...m, color: "var(--off)" });
   }
   return [page(h("a", { class: "button", href: "#tasks/" + encodeURIComponent(id) }, "Voir les tâches"),
-    h("div", { class: "toolbar" }, h("div", { class: "crumbs" }, h("a", { href: "#datasets" }, "Jobs"),
+    h("div", { class: "toolbar" }, h("div", { class: "crumbs" }, h("a", { href: "#datasets" }, "Exécutions"),
       h("span", { class: "sep" }, "/"), h("h2", { class: "mono" }, id)), h("span", { class: "grow" }), search),
     !jobs.length && h("div", { class: "empty" }, "Étapes inconnues ou expirées."),
     jobs.map(j => h("section", { class: "job" },
@@ -1041,9 +1058,10 @@ const installedViews = (() => {
     catch (error) { return { item, error: error ?? new Error() }; }
   }
 
-  function reason({ status, expired, message }) {
+  function reason(error) {
+    const { status, expired, message } = error;
     if (expired || message === SILENT) return message;
-    if (!status) return "Connexion interrompue ou réponse illisible.";
+    if (!status || !message || message.startsWith(status + " ")) return requestMessage(error);
     if (status === 401 || status === 403) return `Accès refusé (${message}). Vérifiez vos droits.`;
     return `Son service ne répond pas (${message}).`;
   }

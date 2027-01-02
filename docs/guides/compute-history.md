@@ -4,7 +4,7 @@
 
 # Find a computation and its result
 
-1. In **Calculs** (Computations), on the **Jobs** tab, open an identifier or paste the `Handle.id()` of the action, then click **Ouvrir** (Open). Keep the identifier or the fragment `#datasets/<id>` to find this computation again from a new session. Never share a launch link that contains a token.
+1. In **Calculs** (Computations), on the **Exécutions** (Runs) tab, open an identifier or paste the `Handle.id()` of the action, then click **Ouvrir** (Open). Keep the identifier or the fragment `#datasets/<id>` to find this computation again from a new session. Never share a launch link that contains a token.
 2. Look at the retained attempts. After a cache loss, the stage can fail and the engine start again with a new identifier. The new attempts stay attached to the initial identifier. Older versions do not keep this link. A task retry within a stage is counted separately.
 3. Check the events observed by the web service during the computation. **Actualiser** (Refresh) reloads the events. A coincidence in time is not enough to infer a cause. This local history is bounded and can be empty after a restart of the service or if the clocks diverge.
 4. Click **Consulter le résultat** (View the result) to check the final state of the action. A local reduction or the commit of a write can still fail after the stages have succeeded. Repeat the lookup to get the current state.

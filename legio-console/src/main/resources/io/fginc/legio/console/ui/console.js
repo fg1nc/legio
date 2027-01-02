@@ -32,9 +32,15 @@ const EXPIRED = "Session expirée : ouvrez l’adresse affichée par legio-conso
 
 /** fetch with the token; JSON answers parsed, errors thrown with the server's message and status, and expired: true on a 401. */
 async function api(url, init) {
-  const res = await fetch(url, { ...init, headers: { "X-Legio-Token": TOKEN, ...(init && init.headers) } });
+  let res;
+  try {
+    res = await fetch(url, { ...init, headers: { "X-Legio-Token": TOKEN, ...(init && init.headers) } });
+  } catch (error) {
+    if (error.name === "AbortError") throw error;
+    throw Object.assign(new Error(requestMessage(error), { cause: error }), { name: error.name });
+  }
   let body = null;
-  try { body = await res.json(); } catch (e) { /* not JSON */ }
+  try { body = await res.json(); } catch (e) { if (res.ok && res.status !== 204) throw e; }
   if (res.status === 401) throw Object.assign(new Error(EXPIRED), { status: 401, expired: true });
   if (!res.ok) throw Object.assign(new Error((body && body.error) || `${res.status} ${res.statusText}`), { status: res.status });
   return body;
@@ -65,7 +71,7 @@ const option = (name, value) => `${name}=${value}`;
 /** A --json command's document (see command()); null when absent (code 1); throws with the command's error. */
 async function runJson(name, operands = [], options = [], signal) {
   const r = await run(command(name, operands, [...options, "--json"]), signal);
-  if (r.code !== 0 && r.code !== 1) throw new Error(r.errors || r.output || `code ${r.code}`);
+  if (r.code !== 0 && r.code !== 1) throw Object.assign(new Error(r.errors || r.output || `code ${r.code}`), { code: r.code });
   return r.output ? JSON.parse(r.output) : null;
 }
 
@@ -185,7 +191,7 @@ const sqlStudio = {
     const body = h("div", {}, loading(null));
     this.root = page(null, body);
     this.ready = import("/ui/studio/sql-studio.js").then(studio => studio.mount(body, this.root.querySelector(".acts")));
-    this.ready.catch(e => body.replaceChildren(h("p", { class: "error", role: "alert" }, "SQL Studio indisponible : " + e.message)));
+    this.ready.catch(e => body.replaceChildren(h("p", { class: "error", role: "alert" }, "SQL Studio indisponible. " + requestMessage(e))));
     return this.root;
   },
   /** Opens the studio with a query on one file or directory of a tree. */
@@ -210,7 +216,7 @@ const jobs = {
         showPanel: shown => { this.shown = shown; if (route().view === "jobs") render(); },
         visible: () => route().view === "jobs" && !state.quit,
         memberName: uuid => { const m = state.info?.members.find(m => m.uuid === uuid); return m ? memberLabel(m) : shortId(uuid); },
-      })).catch(e => body.replaceChildren(h("p", { class: "error", role: "alert" }, "Calculs indisponibles : " + e.message)));
+      })).catch(e => body.replaceChildren(h("p", { class: "error", role: "alert" }, "Calculs indisponibles. " + requestMessage(e))));
     }
     return this.shown ? [this.root, this.panel] : this.root;
   },
@@ -552,18 +558,22 @@ function viewLogs() {
     if (domain.value) words.push("--", domain.value);
     request = new AbortController();
     const { signal } = request;
+    status.className = "note";
+    status.setAttribute("role", "status");
     status.textContent = "Lecture en cours…";
     try {
       const result = await run(words, signal);
       if (signal.aborted) return;
-      if (result.code) throw new Error(result.errors || "Lecture impossible");
+      if (result.code) throw Object.assign(new Error(result.errors), { code: result.code });
       output.textContent = result.output || "Aucune ligne disponible.";
       status.textContent = "Actualisé à " + new Date().toLocaleTimeString() + " · 100 lignes maximum par membre";
       if (live.checked) timer = setTimeout(refresh, 3000);
     } catch (error) {
       if (signal.aborted) return;
       output.textContent = "";
-      status.textContent = error.message;
+      status.className = "error";
+      status.setAttribute("role", "alert");
+      status.textContent = requestMessage(error);
       live.checked = false;
     }
   }
@@ -797,10 +807,10 @@ async function refreshJobs() {
   pollingJobs = true;
   const tasks = computeMonitor.refresh();
   try {
-    state.datasets = await runJson(["dataset", "jobs"]);
+    state.datasets = await runJson(["dataset", "jobs"], [], [], AbortSignal.timeout(10000));
     state.datasetsError = null;
   } catch (err) {
-    state.datasetsError = err.message;
+    state.datasetsError = requestMessage(err);
   } finally {
     await tasks;
     pollingJobs = false;

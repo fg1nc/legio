@@ -16,7 +16,7 @@ and slf4j with Logback for the logs. With `--ui`, it also serves a
 With `legio-console --trust-admin`, the console serves only the
 [Trusted Nodes](../docs/guides/trusted-nodes.md) authority and its local administration page.
 To start an approved member, run `legio-console --trust-dir=/path/to/the/profile`.
-With `--ui`, **Membres → Accès** (Members → Access) lets you [view the decisions and expiry dates](../docs/guides/trusted-nodes.md#check-the-expiry-dates-in-observatory)
+With `--ui`, **Membres → Nœuds autorisés** (Members → Authorized nodes) lets you [view the decisions and expiry dates](../docs/guides/trusted-nodes.md#check-the-expiry-dates-in-observatory)
 if the authority designated this profile with `LEGIO_TRUST_OBSERVER`.
 
 The common modules are included, except streaming and off-heap storage.
@@ -159,14 +159,14 @@ means that no usable link is announced, in particular after a start without `--u
 | | Flux (Flows) | [Tracking of a key, replication and animated TCP traffic](../docs/guides/observatory-flux.md) |
 | | Consensus | [Raft groups, elections and locks held](../docs/guides/observatory-cp.md) |
 | | Redémarrage (Restart) | [Rolling restart](../docs/guides/rolling-restart.md) of all the servers |
-| | Accès (Access) | [Trusted Nodes registry](../docs/guides/trusted-nodes.md) |
+| | Nœuds autorisés (Authorized nodes) | [Trusted Nodes registry](../docs/guides/trusted-nodes.md) |
 | **Partitions** | Grille (Grid) | The 271 partitions colored by primary, detail of a partition |
 | | Équilibre (Balance) | [Primaries, volume and activity](../docs/guides/observatory-partitions.md) of each member |
 | | Transferts (Transfers) | Copies in progress |
 | **Données** (Data) | Maps | [Compare the maps](../docs/guides/map-explorer.md), paginated and filtered entries; **Écrire une entrée** (Write an entry) opens `put` (TTL), `get`, `contains`, `del`, `putIfAbsent`, `replace`, with the consistency per operation; `clear`, replicated maps |
 | | Fichiers (Files) | `legio:/demo/…`: browsing, upload from the browser, download, `cat`, `mv`, `rm`, `mkdir` |
 | | Structures | Counters, sets, queues (capacity, `poll` wait), topics, identifiers |
-| **Calculs** (Computations) | Jobs | [History and results](../docs/guides/compute-history.md), graph of the stages, explained plan, durations, redistributed bytes, slow partitions and retries |
+| **Calculs** (Computations) | Exécutions (Runs) | [History and results](../docs/guides/compute-history.md), graph of the stages, explained plan, durations, redistributed bytes, slow partitions and retries |
 | | Détachés (Detached) | [Detached](../docs/guides/compute.md#detach-a-computation-from-its-client) and scheduled computations, and services: state, stages, cancellation, deletion |
 | | Tâches (Tasks) | [Distributed tasks, CPU and allocations](../docs/guides/compute-history.md#follow-the-tasks-and-measure-their-resources) |
 | | Lots (Batches) | [Durable batches](../legio-batch/README.md#follow-a-batch-and-measure-the-risk): saved results, cost of a stop, protection |
@@ -174,7 +174,8 @@ means that no usable link is announced, in particular after a start without `--u
 | | Lancer (Launch) | `fill`, `total`, `top`, `where`, `nodes`, with the tasks of the console |
 | | Applications | Deployed applications (can be removed) |
 | **Workflows** | | [Runs](../docs/guides/workflows.md#see-the-run): graph, timeline, what took time, comparison of two workflows, step-by-step replay |
-| **Journal** | | [History of the service](../docs/guides/incidents.md) and changes observed by the page |
+| **Journal** | Journal | [History of the service](../docs/guides/incidents.md) and changes observed by the page |
+| | Journaux des membres (Member logs) | Log entries by member, level and time range |
 
 The **Terminal** button, at the bottom of the menu, opens the shell commands on any page with the
 same output, quotes included, and the history with ↑ and ↓.
@@ -576,7 +577,7 @@ The commands `dataset run`, `jobs`, `status`, `watch` and `outcome` are describe
 
 ### Find a slow stage
 
-In **Calculs** (Computations), on the **Jobs** tab, open a job and click a stage
+In **Calculs** (Computations), on the **Exécutions** (Runs) tab, open a job and click a stage
 of the graph to reach the matching row of the explained plan. The arrows follow the
 redistributions. So a join can receive the outputs of two stages. The
 **Durée** (Duration) column highlights the longest stage and **Relances** (Retries) reports the tasks that were started again.
@@ -638,7 +639,7 @@ The console gives the dates of the oldest ordinary and WARN/ERROR lines availabl
 as well as the members that are unavailable, without a buffer or without authorized access. The buffer disappears
 on restart. This command works without an OTLP collector.
 
-In **Journal → Logs** of `legio-console --ui`, choose the minimum level, the member prefix
+In **Journal → Journaux des membres** (Journal → Member logs) of `legio-console --ui`, choose the minimum level, the member prefix
 and the domain. The refresh every three seconds is optional and stops while
 the page is hidden. The console uses the same trusted servers and the same token as the CLI.
 

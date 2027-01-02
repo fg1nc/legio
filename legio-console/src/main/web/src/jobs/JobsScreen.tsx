@@ -72,8 +72,8 @@ export function JobsScreen({ host }: { host: Host }) {
       setError(undefined);
       setAnswer({ at: Date.now(), late: Date.now() - sent > 2 * PERIOD });
     } catch (e) {
-      const { name, message } = e as Error;
-      if (!request.signal.aborted) setError(name === "TimeoutError" ? `aucune réponse en ${LIMIT / 1000} s, nouvel essai en cours.` : message);
+      if (!request.signal.aborted) setError((e as Error).name === "TimeoutError"
+        ? `aucune réponse en ${LIMIT / 1000} s, nouvel essai en cours.` : requestMessage(e));
     } finally {
       if (pending.current === request) pending.current = undefined;
     }
@@ -133,8 +133,7 @@ export function JobsScreen({ host }: { host: Host }) {
           </table>
         </div>
       )}
-      <p className="note">Un calcul détaché n’apparaît que si cette console peut le lire : il nomme <span className="mono">{list.member}</span> dans
-        readableBy ou controlledBy, ou elle l’a soumis.</p>
+      <p className="note">Cette console affiche les calculs détachés qu’elle a lancés et ceux qu’elle est autorisée à consulter ou à contrôler.</p>
       {job && createPortal(
         <Detail job={job} host={host} acting={acting} refused={refused} onClose={() => select(undefined)}
           onCancel={() => act("cancel", `Annuler ${job.id} ? Il ne pourra pas reprendre.`)}

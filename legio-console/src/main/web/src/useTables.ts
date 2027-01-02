@@ -13,7 +13,7 @@ export function useTables() {
     const known = reads.current.get(path);
     if (known) return known;
     const reading = api<TableDetail>(withToken("/api/sql/table", { path }))
-      .then((value): Detail => ({ value }), (e: Error): Detail => ({ error: e.message }));
+      .then((value): Detail => ({ value }), (e: Error): Detail => ({ error: requestMessage(e) }));
     reads.current.set(path, reading);
     reading.then(detail => {
       // Unless a refresh has started another reading since.
@@ -31,7 +31,7 @@ export function useTables() {
       setList({ value });
       return value.tables;
     } catch (e) {
-      setList(old => ({ value: old.value, error: (e as Error).message }));
+      setList(old => ({ value: old.value, error: requestMessage(e) }));
       return [];
     }
   }, []);

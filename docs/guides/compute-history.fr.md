@@ -4,7 +4,7 @@
 
 # Retrouver un calcul et son résultat
 
-1. Dans **Calculs**, onglet **Jobs**, ouvrez un identifiant ou collez le `Handle.id()` de l’action puis cliquez sur **Ouvrir**. Conservez l’identifiant ou le fragment `#datasets/<id>` pour retrouver ce calcul depuis une nouvelle session. Ne partagez jamais un lien de lancement contenant un jeton.
+1. Dans **Calculs**, onglet **Exécutions**, ouvrez un identifiant ou collez le `Handle.id()` de l’action puis cliquez sur **Ouvrir**. Conservez l’identifiant ou le fragment `#datasets/<id>` pour retrouver ce calcul depuis une nouvelle session. Ne partagez jamais un lien de lancement contenant un jeton.
 2. Consultez les tentatives conservées. Après une perte de cache, l’étape peut échouer et le moteur repartir avec un nouvel identifiant. Les nouvelles tentatives restent rattachées à l’identifiant initial. Les anciennes versions ne conservent pas ce lien. Une relance de tâche au sein d’une étape est comptabilisée séparément.
 3. Vérifiez les événements observés par le service web pendant le calcul. **Actualiser** recharge les événements. Une coïncidence horaire ne suffit pas à en déduire une cause. Cet historique local est borné et peut être vide après un redémarrage du service ou si les horloges divergent.
 4. Cliquez sur **Consulter le résultat** pour vérifier l’état final de l’action. Une réduction locale ou la validation d’une écriture peut encore échouer après la réussite des étapes. Répétez la consultation pour obtenir l’état à jour.

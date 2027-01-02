@@ -2316,7 +2316,7 @@ the state: the progress moves forward each time the coordinator writes the state
 wave of tasks, and the running tasks are not shown. The submitter lightens the finished state that it
 has read (`withoutResults`) instead of deleting it; the coordinator that took it over leaves it as it is. The
 existing sweep deletes it 10 min after it ends. `legio-server` serves it as JSON (`DatasetsApi`,
-operator only) and the console shows it (**Calculs** (Computations), **Jobs** tab). No new message.
+operator only) and the console shows it (**Calculs** (Computations), **Exécutions** (Runs) tab). No new message.
 
 **Cache.** `cache()` / `persist()` wraps the plan in a `DatasetPlan.Cached` node (unique
 identifier); `JobPlan` and the engine do not change. The partitions are stored by `DatasetCache`

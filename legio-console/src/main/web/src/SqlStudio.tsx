@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Editor, type EditorHandle } from "./Editor";
-import { place } from "./format";
+import { place, sqlMessage } from "./format";
 import { CHOICES } from "./Joins";
 import { identifier, quoted, tableName } from "./names";
 import { PlanSteps } from "./PlanSteps";
@@ -38,7 +38,7 @@ export function SqlStudio({ ref, actions }: { ref: Ref<StudioHandle>; actions: H
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
     const at = problem && place(problem);
-    if (at && editor.current!.text() === sent.current) editor.current!.mark(at.line, at.column, problem);
+    if (at && editor.current!.text() === sent.current) editor.current!.mark(at.line, at.column, sqlMessage(problem));
   }, [problem, run]);
 
   const query = (from: string) => editor.current!.set(`SELECT *\nFROM ${from}`);

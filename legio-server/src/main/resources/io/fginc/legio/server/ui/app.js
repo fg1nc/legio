@@ -46,11 +46,11 @@ function render() {
 function renderHeader() {
   const info = state.info;
   document.getElementById("cluster-name").textContent = info
-    ? info.cluster : (state.infoError ? "injoignable" : "…");
+    ? info.cluster : (state.infoError ? "indisponible" : "…");
   renderNodeSwitcher(info);
   const live = document.getElementById("live");
   live.classList.toggle("off", !!state.infoError);
-  document.getElementById("live-label").textContent = !state.live ? "En pause" : state.infoError ? "Hors ligne" : "En direct";
+  document.getElementById("live-label").textContent = !state.live ? "En pause" : state.infoError ? "Interrompu" : "En direct";
   observatory.header();
   const local = info && info.members.find(m => m.uuid === info.localMember);
   live.title = (local ? `Servi par ${memberLabel(local)}, mis à jour à ${observatory.updated()}. ` : "")
@@ -113,7 +113,7 @@ function openMap(name) {
     try {
       const x = await getJson(`/api/maps/${encodeURIComponent(name)}/entry?key=${encodeURIComponent(e.key.value)}&type=${type.value}`);
       if (current === reading) result.replaceChildren(h("pre", {}, x.encrypted ? "chiffré" : x.error ? x.error : x.value));
-    } catch (err) { if (current === reading) result.replaceChildren(h("p", { class: "error" }, err.message)); }
+    } catch (err) { if (current === reading) result.replaceChildren(h("p", { class: "error" }, requestMessage(err))); }
   };
   e.aside = sidePanel("Entrée", () => { e.side = false; e.explorer.unselect(); render(); }, e.explorer.detail,
     h("form", { onsubmit: read }, h("h3", {}, "Lire une clé"),
@@ -185,7 +185,7 @@ function viewFiles(args) {
 
 async function loadTrees() {
   try { state.files.trees = (await getJson("/api/files")).trees; }
-  catch (err) { state.files.trees = []; state.files.error = err.message; }
+  catch (err) { state.files.trees = []; state.files.error = requestMessage(err); }
   if (route().view === "files") render();
 }
 
@@ -195,7 +195,7 @@ async function loadListing() {
     const data = await getJson(`/api/files/${encodeURIComponent(tree)}?path=${encodeURIComponent(path)}`);
     if (state.files.tree === tree && state.files.path === path) { state.files.listing = data; state.files.error = null; }
   } catch (err) {
-    if (state.files.tree === tree && state.files.path === path) state.files.error = err.message;
+    if (state.files.tree === tree && state.files.path === path) state.files.error = requestMessage(err);
   }
   render();
 }
@@ -227,14 +227,14 @@ async function refreshInfo() {
     observatory.record(info);
     await observatory.sample(getJson);
   }
-  catch (err) { state.infoError = err.message; }
+  catch (err) { state.infoError = requestMessage(err); }
 }
 
 const datasetRequest = getJson;
 async function refreshDatasets() {
   const tasks = computeMonitor.refresh();
-  try { state.datasets = await getJson("/api/datasets/jobs"); state.datasetsError = null; }
-  catch (err) { state.datasetsError = err.message; }
+  try { state.datasets = await getJson("/api/datasets/jobs", { signal: AbortSignal.timeout(10000) }); state.datasetsError = null; }
+  catch (err) { state.datasetsError = requestMessage(err); }
   await tasks;
 }
 

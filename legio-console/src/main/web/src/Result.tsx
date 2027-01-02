@@ -1,4 +1,4 @@
-import { count, place, seconds } from "./format";
+import { count, place, seconds, sqlMessage } from "./format";
 import { JoinRuns } from "./Joins";
 import type { Run } from "./types";
 
@@ -60,11 +60,12 @@ function Value({ value }: { value: string | null }) {
 const JobLink = ({ job }: { job?: string }) => job && <a href={"#datasets/" + encodeURIComponent(job)}>Voir l’exécution</a>;
 
 export function Problem({ message, onShow }: { message: string; onShow: Show }) {
-  const at = place(message);
+  const at = place(message), text = sqlMessage(message);
   return (
     <div className="sql-problem" role="alert">
-      <p>{message}</p>
+      <p>{text}</p>
       {at && <button type="button" onClick={() => onShow(at.line, at.column)}>Aller à la ligne {at.line}, colonne {at.column}</button>}
+      {text !== message && <details><summary>Détails techniques</summary><p>{message}</p></details>}
     </div>
   );
 }

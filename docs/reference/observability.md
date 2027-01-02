@@ -192,12 +192,12 @@ The left menu has seven entries, identical on the server and on the console.
 | Menu | Tabs |
 |---|---|
 | **Accueil** (Home) | State of the cluster in one sentence, curve, latest events, distribution of the data |
-| **Membres** (Members) | Liste (List), Liaisons (Links), Flux (Flows), Consensus, and on the console Redémarrage (Restart) and Accès (Access) |
+| **Membres** (Members) | Liste (List), Liaisons (Links), Flux (Flows), Consensus, and on the console Redémarrage (Restart) and Nœuds autorisés (Authorized nodes) |
 | **Partitions** | Grille (Grid), Équilibre (Balance), Transferts (Transfers) |
 | **Données** (Data) | Maps, Fichiers (Files), and on the console Structures |
-| **Calculs** (Computations) | Jobs, Tâches (Tasks), Lots (Batches), and on the console Lancer (Launch) and Applications |
+| **Calculs** (Computations) | Exécutions (Runs), Tâches (Tasks), Lots (Batches), and on the console Lancer (Launch) and Applications |
 | **Workflows** | Runs of each file, then the graph, the timeline and the file of one of them |
-| **Journal** | Observed events, with search and export |
+| **Journal** | Observed events, with search and export, and on the console Journaux des membres (Member logs) |
 
 In **Membres**, click a member to open its panel: **Résumé** (Summary), **Ressources** (Resources),
 **Copies** and, on the console, **Maintenance**. **Copies** shows where its backup copies are;

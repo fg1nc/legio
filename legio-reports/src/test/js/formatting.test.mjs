@@ -5,6 +5,18 @@ import vm from "node:vm";
 
 const ui = name => readFileSync(new URL("../../main/resources/io/fginc/legio/reports/ui/" + name, import.meta.url), "utf8");
 
+test("request errors distinguish the connection, a timeout, a refusal and a server failure", () => {
+  const reason = vm.runInNewContext(ui("common.js") + "\nrequestMessage;");
+  assert.equal(reason(new TypeError("Failed to fetch")), "Nœud injoignable. Vérifiez la connexion.");
+  for (const error of [{ name: "TimeoutError" }, { status: 408 }, { status: 504 }])
+    assert.equal(reason(error), "Délai de réponse dépassé.");
+  for (const error of [{ status: 401 }, { status: 403 }, { code: 4 }])
+    assert.equal(reason(error), "Accès refusé. Vérifiez vos droits.");
+  assert.equal(reason({ status: 401, expired: true, message: "Session expirée" }), "Session expirée");
+  assert.equal(reason({ status: 500, message: "Internal Server Error" }), "Erreur du serveur (HTTP 500).");
+  assert.equal(reason(new SyntaxError("Bad JSON")), "Réponse illisible du serveur.");
+});
+
 test("durations carry rounded seconds across each boundary and keep small units", () => {
   const duration = vm.runInNewContext(ui("common.js") + "\nduration;");
   assert.equal(duration(0, 250), "250 ms");
