@@ -57,7 +57,7 @@ test("the page of a server does not call a voter it never asks unavailable", asy
     contact: "UNKNOWN", held: -1, locks: [], voters }] };
   const server = await sample(data, [], false);
   assert.match(server, /Quorum mesuré par le leader/);
-  assert.match(server, /host:2 Non interrogé  — —/);
+  assert.match(server, /host:2 Non interrogé — —/);
   assert.doesNotMatch(server, /Indisponible|inconnu/);
   // The console asks every voter: a silent one is unavailable, and so is the measure of the leader.
   assert.match(await sample(data), /Quorum inconnu.*host:2 Indisponible/);
