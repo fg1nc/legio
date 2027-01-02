@@ -55,6 +55,10 @@ expect_error "legio.ui must be a boolean" "ui" --set legio.ui=off
 expect "insecure opt-out" "$(helm template t . --set security.insecure=true)" 'name: LEGIO_INSECURE
               value: "true"'
 expect_error "insecure must be a boolean" "insecure" --set security.insecure=yes
+expect_not "the image chooses the garbage collector" "$out" "name: JDK_JAVA_OPTIONS"
+expect "extraOptions replaces the garbage collector" "$(helm template t . --set-string 'jvm.extraOptions=-Xss512k -XX:+UseZGC')" 'name: JDK_JAVA_OPTIONS
+              value: ""'
+expect_not "an option that only looks like a collector keeps the image's" "$(helm template t . --set-string 'jvm.extraOptions=-XX:+UseGCOverheadLimit')" "name: JDK_JAVA_OPTIONS"
 expect "pods start in parallel" "$out" "podManagementPolicy: Parallel"
 expect "headless service" "$out" "clusterIP: None"
 expect "joining pods see each other" "$out" "publishNotReadyAddresses: true"

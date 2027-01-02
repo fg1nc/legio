@@ -261,6 +261,11 @@ spec:
             {{- end }}
             - name: JAVA_TOOL_OPTIONS
               value: {{ printf "-Dsun.net.inetaddr.ttl=%d -Dsun.net.inetaddr.negative.ttl=%d %s" (int .Values.jvm.dnsCacheTtlSeconds) (int .Values.jvm.dnsCacheTtlSeconds) .Values.jvm.extraOptions | trim | quote }}
+            {{- if regexMatch "-XX:\\+Use\\w+GC(\\s|$)" .Values.jvm.extraOptions }}
+            # extraOptions chooses the garbage collector: drop the image's, Java refuses two of them.
+            - name: JDK_JAVA_OPTIONS
+              value: ""
+            {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}

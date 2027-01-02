@@ -92,8 +92,8 @@ refused).
 | `legio.partitionCount` | `271` | Never change it on a running cluster |
 | `legio.httpAdvertise` | stable DNS name of the pod | URL (`https://legio.example.com/$(LEGIO_POD_NAME)/`) or `host[:port]` of the console of each pod, for example behind an ingress; `$(LEGIO_POD_NAME)` becomes the name of the pod. By default, the links between consoles work only from inside the Kubernetes cluster |
 | `clusterDomain` | `cluster.local` | DNS domain of the Kubernetes cluster |
-| `resources` | 250m CPU, 1 Gi (request = limit) | The Java heap is 70% of the memory limit (`-XX:MaxRAMPercentage=70` in the image) |
-| `jvm.extraOptions` | empty | Additional JVM options; does not replace the two options of the image |
+| `resources` | 250m CPU requested, without a limit; 1 Gi (request = limit) | The Java heap is 70% of the memory limit (`-XX:MaxRAMPercentage=70` in the image) |
+| `jvm.extraOptions` | empty | Additional JVM options; does not replace the two options of the image. A garbage collector given here (`-XX:+UseZGC`) replaces G1, the choice of the image |
 | `extraEnv` | `[]` | Additional environment variables (`EnvVar` objects) |
 | `service.type`, `service.port` | `ClusterIP`, `8080` | Service of the HTTP API |
 | `terminationGracePeriodSeconds` | `60` | Time given to the transfer of the partitions at shutdown |

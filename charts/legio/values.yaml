@@ -118,7 +118,8 @@ jvm:
   dnsCacheTtlSeconds: 5
   # Extra JVM options, passed through JAVA_TOOL_OPTIONS. The image already sets
   # -XX:MaxRAMPercentage=70 (heap = 70 % of the memory limit) and -XX:+ExitOnOutOfMemoryError;
-  # a flag given here does not override those two.
+  # a flag given here does not override those two. The image also chooses the G1 garbage collector:
+  # another one given here, e.g. -XX:+UseZGC, replaces it.
   extraOptions: ""
 
 # Where each pod runs, so that the copies of a partition go to distinct Kubernetes nodes, then

@@ -70,6 +70,11 @@ The Jib image starts from `eclipse-temurin:25-jre`, pinned by digest, exposes po
 published ports of the container then decide who reaches the API. On `SIGTERM`, the server tries to hand over its
 data before it exits, with no guarantee of success. For Kubernetes, use the [Helm chart](../charts/legio/README.md).
 
+The image chooses the G1 garbage collector through `JDK_JAVA_OPTIONS`. In a small container, Java would take
+Serial, which computes faster but can stop a member for more than a second. To take another one, replace the variable:
+`-e JDK_JAVA_OPTIONS=-XX:+UseZGC`. Do not put it in `JAVA_TOOL_OPTIONS`: Java refuses to start with two
+garbage collectors.
+
 Started by `./gradlew :legio-server:run` or by the script of the distribution, the server also has
 `-XX:+ExitOnOutOfMemoryError`: when it runs out of memory, it stops and the other members take over its
 partitions. With `java -cp …` or from an IDE, add the option yourself.
