@@ -659,7 +659,7 @@ class HttpApiSecurityTest {
 
     @Test
     void auditDiscardsOldRecords() {
-        var audit = new AdminAudit(legio, action -> {}, java.util.Optional.empty());
+        var audit = new AdminAudit(legio, HttpSecurity.NONE);
         audit.append("0");
         for (int i = 1; i <= AdminAudit.CAPACITY; i++) audit.append(Integer.toString(i));
         assertTrue(audit.snapshot().startsWith("[1,2,"));

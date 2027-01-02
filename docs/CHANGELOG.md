@@ -65,6 +65,8 @@
 - The version at the foot of the web console's menu opens the page
   [À propos](reference/observability.md#web-console) (About): edition, build date, Java, system and cluster, to copy
   with one click.
+- The server option `--log-operations` records HTTP and JDBC access and compute requests
+  in a [local log](guides/audit.md). It is off by default.
 
 ### Durable workflows
 

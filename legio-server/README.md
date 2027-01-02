@@ -464,6 +464,7 @@ describes each setting, including those of the server (ports, HTTPS, tokens, HTT
 | `LEGIO_HTTP_TLS` | `true` if the node uses TLS | API over HTTPS (TLS 1.3) |
 | `LEGIO_<NAME>_FILE` | none | Reads the variable `LEGIO_<NAME>` from a file: a mounted secret stays out of the environment of the process |
 | `LEGIO_UI` | `true` | `false` disables the web console |
+| `LEGIO_LOG_OPERATIONS` | `false` | [Log HTTP and JDBC access and compute requests locally](../docs/guides/audit.md), with or without extensions |
 | `LEGIO_UPDATE_CHECK` | `false` | `true` reports a [new version](../docs/reference/configuration.md#new-version-available) of Legio in the logs |
 | `LEGIO_EXTENSIONS` | none | [Extensions](#extensions) to start, by their name |
 | `LEGIO_LOG_LEVEL` | `INFO` | Initial level of the server. `--log-level` takes precedence |

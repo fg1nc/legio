@@ -51,3 +51,20 @@ que le cluster ne déclare pas.
   et restaurations dans `LEGIO_CONSOLE_LOG` (par défaut `legio-console.log`), sous
   `io.fginc.legio.console.AdminAudit` avec l’identité `local-console`. Les demandes de
   maintenance reçues par un serveur sont consignées sur ce serveur.
+
+## Suivre les accès aux données et les demandes de calcul
+
+Pour activer la trace sur un membre, démarrez `legio-server` avec `--log-operations` ou
+`LEGIO_LOG_OPERATIONS=true`. Par défaut elle est désactivée. Le journal
+`io.fginc.legio.server.OperationAudit` écrit au niveau INFO une ligne JSON par opération
+de données HTTP ou JDBC et par demande de calcul HTTP couverte par `operationAudit()`,
+y compris les refus. Une soumission acceptée ne préjuge pas du résultat du calcul.
+
+La ligne contient l’heure, le membre et sa génération, l’adresse source, l’acteur, l’action
+(par exemple `data.map.read`), le résultat et le code HTTP. Elle exclut les jetons, les URL,
+le SQL, les noms de tables, les clés, les valeurs et les arguments. Les extensions conservent
+leurs propres réglages. L’historique de 256 interventions reste réservé à l’administration.
+
+Protégez les logs et réglez leur conservation dans votre outil de collecte. Le volume et la
+latence peuvent augmenter. Le niveau de journalisation peut filtrer ces lignes. Cette trace
+locale ne garantit ni l’intégrité ni la conservation des événements.

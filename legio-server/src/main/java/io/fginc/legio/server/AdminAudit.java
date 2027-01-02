@@ -31,9 +31,12 @@ final class AdminAudit extends Filter {
 
     private final Optional<AuditSink> operations;
 
-    AdminAudit(LegioNode legio, AuditSink sink, Optional<AuditSink> operations) {
-        this.operations = operations;
-        this.sink = sink;
+    private final boolean logOperations;
+
+    AdminAudit(LegioNode legio, HttpSecurity security) {
+        operations = security.operations();
+        logOperations = security.logOperations();
+        sink = security.audit();
         member = legio.localMember().uuid();
         generation = legio.info().members().stream()
                 .filter(MemberInfo::local)
@@ -48,7 +51,7 @@ final class AdminAudit extends Filter {
     }
 
     void watch(HttpContext context) {
-        if (operations.isPresent()) context.getFilters().addFirst(this);
+        if (observesOperations()) context.getFilters().addFirst(this);
     }
 
     @Override
@@ -57,7 +60,7 @@ final class AdminAudit extends Filter {
             case "PUT", "POST", "DELETE" -> action(ex);
             default -> null;
         };
-        String action = admin != null ? admin : operations.isPresent() ? OperationAudit.action(ex) : null;
+        String action = admin != null ? admin : observesOperations() ? OperationAudit.action(ex) : null;
         if (action == null) {
             chain.doFilter(ex);
             return;
@@ -90,7 +93,20 @@ final class AdminAudit extends Filter {
         String result = code >= 200 && code < 300 ? "accepted" : code >= 400 && code < 500 ? "refused" : "error";
         var change = new AdminAction(start, member, generation, source, actor, action, result, code);
         if (administration) administration(change, List.of());
-        else operations.orElseThrow().recordWithTargets(change, List.of());
+        else operation(change, List.of());
+    }
+
+    private boolean observesOperations() {
+        return logOperations || operations.isPresent();
+    }
+
+    private void operation(AdminAction change, List<String> targets) {
+        if (logOperations) {
+            var logger = LoggerFactory.getLogger(OperationAudit.class);
+            // Only extensions that explicitly ask for targets receive the SQL table names.
+            if (logger.isInfoEnabled()) logger.info("{}", json(change, List.of()));
+        }
+        operations.ifPresent(receiver -> receiver.recordWithTargets(change, targets));
     }
 
     private void administration(AdminAction change, List<String> targets) {
@@ -112,7 +128,7 @@ final class AdminAudit extends Filter {
             default -> null;
         };
         if (change != null) administration(action(done, change), done.tables());
-        operations.ifPresent(sink -> sink.recordWithTargets(action(done, OperationAudit.action(done)), done.tables()));
+        if (observesOperations()) operation(action(done, OperationAudit.action(done)), done.tables());
     }
 
     private AdminAction action(JdbcOperation done, String name) {

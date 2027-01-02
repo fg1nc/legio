@@ -131,6 +131,7 @@ n'est pas une adresse multicast), fait refuser le démarrage avec le nom de la v
 | `LEGIO_HTTP_MAX_KEY_BYTES` | 389 120 | `legio-server` accepte au plus ce nombre d’octets UTF-8 par clé de map dans le chemin après décodage. Au-delà, HTTP 414 |
 | `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` et `legio-console --ui` : secondes pour recevoir une requête entière (en-têtes et corps, téléversement compris) ; au-delà, la connexion est fermée. La réponse n'est pas limitée (flux d'événements) |
 | `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` seulement : niveau initial des logs. `--log-level` est prioritaire |
+| `LEGIO_LOG_OPERATIONS` | `false` | `legio-server` uniquement. [Tracer les accès HTTP et JDBC et les demandes de calcul](../guides/audit.fr.md) au niveau INFO, refus compris |
 | `LEGIO_LOG_BUFFER` | 5 242 880 | `legio-server` seulement : octets de logs récents conservés en mémoire, dont 20 % pour WARN et ERROR. `0` désactive le tampon |
 | `LEGIO_LOG_DIR` | aucun | `legio-server` seulement : répertoire privé dédié à ce membre. Sans ce réglage, aucun fichier de logs ([fichiers et niveaux temporaires](../../legio-server/README.fr.md#historique-local-des-logs)) |
 | `LEGIO_LOG_FILE_BYTES` | 104 857 600 | `legio-server` seulement : budget total des fichiers de logs en octets, minimum 100 000. Indépendant du tampon mémoire |

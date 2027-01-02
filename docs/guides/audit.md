@@ -51,3 +51,19 @@ that the cluster does not declare.
   and restores to `LEGIO_CONSOLE_LOG` (`legio-console.log` by default), under
   `io.fginc.legio.console.AdminAudit` with the identity `local-console`. Maintenance
   requests received by a server are recorded on that server.
+
+## Track data access and compute requests
+
+To enable logging on a member, start `legio-server` with `--log-operations` or
+`LEGIO_LOG_OPERATIONS=true`. It is off by default. The
+`io.fginc.legio.server.OperationAudit` logger writes one JSON line at INFO per HTTP or
+JDBC data operation and per HTTP compute request covered by `operationAudit()`,
+including refusals. An accepted submission does not guarantee successful execution.
+
+Each line includes the time, member and generation, source address, actor, action
+(such as `data.map.read`), outcome and HTTP status. It omits tokens, URLs, SQL,
+table names, keys, values and arguments. Extensions keep their own settings.
+The 256-entry administration history remains separate.
+
+Protect the logs and set retention in your collection tool. Volume and latency can increase.
+Log levels can filter these lines. Local logging guarantees neither integrity nor retention.

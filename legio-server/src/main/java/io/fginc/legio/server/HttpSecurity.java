@@ -20,6 +20,7 @@ import java.util.stream.Collectors;
  * @param allowedHosts  the extra host names a request may address without a token, lower case
  *                      ({@code *}: any; see {@link BrowserGuard})
  * @param audit         also told of each administration change, besides {@link AdminAudit}
+ * @param logOperations copy data and compute actions to the local log without their targets
  * @param operations    optional data and compute audit, separate from the administration history
  */
 record HttpSecurity(
@@ -27,13 +28,14 @@ record HttpSecurity(
         Authenticator authenticator,
         Set<String> allowedHosts,
         AuditSink audit,
-        Optional<AuditSink> operations) {
+        Optional<AuditSink> operations,
+        boolean logOperations) {
 
     /** The shortest token accepted: rate limits cannot protect a short token. */
     static final int MIN_TOKEN_LENGTH = 16;
 
     /** Plain HTTP, no authentication: the default on a laptop. */
-    static final HttpSecurity NONE = new HttpSecurity(null, null, Set.of(), action -> {}, Optional.empty());
+    static final HttpSecurity NONE = new HttpSecurity(null, null, Set.of(), action -> {}, Optional.empty(), false);
 
     HttpSecurity {
         allowedHosts = Set.copyOf(allowedHosts);
@@ -105,7 +107,9 @@ record HttpSecurity(
                 token != null || clients != null ? new BearerTokenAuthenticator(token, clients) : null,
                 allowed,
                 NONE.audit(),
-                NONE.operations());
+                NONE.operations(),
+                LegioConfig.Builder.booleanOf(
+                        "LEGIO_LOG_OPERATIONS", env.getOrDefault("LEGIO_LOG_OPERATIONS", "false")));
     }
 
     /**
@@ -130,7 +134,7 @@ record HttpSecurity(
     HttpSecurity withSignInLimit() {
         return authenticator == null
                 ? this
-                : new HttpSecurity(tls, new SignInLimit(authenticator), allowedHosts, audit, operations);
+                : new HttpSecurity(tls, new SignInLimit(authenticator), allowedHosts, audit, operations, logOperations);
     }
 
     /** For the start log line: never the token. */

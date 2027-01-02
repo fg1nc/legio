@@ -131,6 +131,7 @@ is not a multicast address), makes the node refuse to start and name the variabl
 | `LEGIO_HTTP_MAX_KEY_BYTES` | 389,120 | `legio-server` accepts at most this number of UTF-8 bytes per map key in the path after decoding. Beyond that, HTTP 414 |
 | `LEGIO_HTTP_REQUEST_TIMEOUT` | 60 | `legio-server` and `legio-console --ui`: seconds to receive a whole request (headers and body, upload included); beyond that, the connection is closed. The response is not limited (event stream) |
 | `LEGIO_LOG_LEVEL` | `INFO` | `legio-server` only: initial level of the logs. `--log-level` takes precedence |
+| `LEGIO_LOG_OPERATIONS` | `false` | `legio-server` only. [Log HTTP and JDBC data access and compute requests](../guides/audit.md) at INFO, including refusals |
 | `LEGIO_LOG_BUFFER` | 5,242,880 | `legio-server` only: bytes of recent logs kept in memory, 20% of them for WARN and ERROR. `0` disables the buffer |
 | `LEGIO_LOG_DIR` | none | `legio-server` only: private directory dedicated to this member. Without this setting, no log file ([files and temporary levels](../../legio-server/README.md#local-log-history)) |
 | `LEGIO_LOG_FILE_BYTES` | 104,857,600 | `legio-server` only: total budget of the log files in bytes, minimum 100,000. Independent of the memory buffer |

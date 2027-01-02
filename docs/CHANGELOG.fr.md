@@ -65,6 +65,8 @@
 - La version au pied du menu de la console web ouvre la page
   [À propos](reference/observability.fr.md#console-web) : édition, date de construction, Java, système et cluster, à
   copier en un clic.
+- L’option `--log-operations` du serveur écrit les accès HTTP et JDBC et les demandes de calcul
+  dans un [journal local](guides/audit.fr.md). Elle est désactivée par défaut.
 
 ### Workflows durables
 
