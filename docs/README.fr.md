@@ -8,11 +8,21 @@ Ces guides et la référence par sujet sont aussi publiés sur **[docs.getlegio.
 
 [English](README.md) · **[Lancer un premier cluster →](guides/getting-started.fr.md)** · [Démarrage rapide](../README.fr.md) · [Référence du projet](REFERENCE.fr.md) · [Feuille de route](ROADMAP.fr.md) · [Exemples](examples/demos.fr.md) · [Contribuer](CONTRIBUTING.fr.md)
 
+## Legio 0.11.0
+
+Découvrez le [pilote JDBC](../legio-jdbc/README.fr.md), les [workflows en YAML](guides/workflow-files.fr.md)
+et les points de sauvegarde des flux dans le [journal des versions](CHANGELOG.fr.md).
+
+Pour [passer de la 0.10.0 à la 0.11.0](guides/upgrade.fr.md), prévoyez un arrêt complet du cluster.
+Les deux versions ne peuvent pas fonctionner ensemble.
+
 ## Choisir un parcours
 
 | Je veux… | Guide | Résultat à vérifier |
 | --- | --- | --- |
 | lancer un cluster et voir où va une clé | [Premier cluster](guides/getting-started.fr.md) | Le second serveur lit `monde` après l’arrêt du premier |
+| partager une map entre deux membres | [Premiers pas avec Map](guides/getting-started-map.fr.md) | Le premier membre lit `SHIPPED` après la modification par le second |
+| répartir un calcul entre deux membres | [Premiers pas avec Compute](guides/getting-started-compute.fr.md) | Le calcul de π par Monte-Carlo retrouve les 784 953 points du calcul séquentiel |
 | savoir quels modules ajouter | [Choisir ses modules](guides/modules.fr.md) | Mon application n’embarque que les fonctions qu’elle utilise |
 | savoir ce qui est gratuit, ce qui est payant, et le vérifier | [Legio Community](COMMUNITY.fr.md) | Le build passe depuis un dossier vierge, sans compte ni clé |
 | décider quand accepter une écriture | [Données et cohérence](guides/data.fr.md) | Je sais combien de copies doivent répondre pendant une coupure |

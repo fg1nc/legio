@@ -22,6 +22,14 @@ Si vous partez de la 0.9.0, consultez d’abord [le passage à la 0.10.0](upgrad
 | Lot durable encore en cours | Refusé par la 0.11.0. Voir [avant d’arrêter](#avant-darrêter-le-cluster) |
 | Autres maps, files, topics, ensembles, compteurs, maps répliquées, noms des fichiers, planifications, applications déployées | Perdus, comme à tout arrêt de tous les membres. Le contenu des fichiers reste sur les disques, mais plus rien ne le nomme |
 
+## Vérifier les accès HTTP et JDBC
+
+- Si un autre hôte appelle le serveur sans jeton, vérifiez [l’adresse d’écoute HTTP](#lapi-http-sans-contrôle-daccès) avant la bascule. Pensez aussi aux sondes et à Prometheus.
+- Vérifiez les noms des clients HTTP et des lecteurs JDBC, y compris si vous avez essayé la RC1.
+  Le journal réserve `operator`, `anonymous`, `unauthenticated` et `audit`. Renommez les comptes concernés et mettez à jour les clients.
+- Pour les lecteurs JDBC embarqués, utilisez des mots de passe d’au moins 16 caractères.
+  Pour JDBC sur HTTPS, vérifiez que le client accepte TLS 1.3. Consultez la [référence de sécurité](../reference/security.fr.md).
+
 ## Avant d’arrêter le cluster
 
 1. **Laissez finir les workflows et les lots durables.** Un lot se termine avec la version qui l’a accepté. Après la mise à jour, son état

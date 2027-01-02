@@ -8,11 +8,21 @@ These guides and the reference by topic are also published on **[docs.getlegio.d
 
 [Français](README.fr.md) · **[Start your first cluster →](guides/getting-started.md)** · [Quick start](../README.md) · [Project reference](REFERENCE.md) · [Roadmap](ROADMAP.md) · [Examples](examples/demos.md) · [Contributing](CONTRIBUTING.md)
 
+## Legio 0.11.0
+
+Explore the [JDBC driver](../legio-jdbc/README.md), [YAML workflows](guides/workflow-files.md)
+and stream savepoints in the [changelog](CHANGELOG.md).
+
+To [upgrade from 0.10.0 to 0.11.0](guides/upgrade.md), plan to stop the entire cluster.
+The two versions cannot run together in one cluster.
+
 ## Choose a path
 
 | I want to… | Guide | Result to check |
 | --- | --- | --- |
 | start a cluster and see where a key goes | [First cluster](guides/getting-started.md) | The second server reads `world` after the first one stops |
+| share a map between two members | [Getting started with Map](guides/getting-started-map.md) | The first member reads `SHIPPED` after the second updates the order |
+| distribute a computation across two members | [Getting started with Compute](guides/getting-started-compute.md) | The Monte Carlo estimate of π matches the sequential count of 784,953 points |
 | know which modules to add | [Choose your modules](guides/modules.md) | My application ships only the features it uses |
 | know what is free, what is paid, and check it | [Legio Community](COMMUNITY.md) | The build passes from an empty folder, with no account and no key |
 | decide when to accept a write | [Data and consistency](guides/data.md) | I know how many copies must answer during a network partition |

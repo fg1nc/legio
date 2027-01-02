@@ -19,6 +19,9 @@ The core runs on a JDK 25 with no external dependency.
 
 ## Get started
 
+Already running Legio? To [upgrade from 0.10.0 to 0.11.0](docs/guides/upgrade.md),
+back up your data and plan to stop the entire cluster.
+
 You need Docker. Two servers start on your machine, and each one serves the HTTP API and the web console.
 
 **1. Start a cluster**
@@ -71,6 +74,30 @@ The console opens your browser and prints the link in its terminal. The `curl` c
 of step 2 work as they are, and `get greetings hello` in the console terminal prints `world` too.
 
 </details>
+
+## Getting started with Java
+
+With a JDK 25, run these commands from the repository root. Each demo starts two local members in the same JVM and closes them when it finishes. You can try both without Docker.
+
+### Map · Share an order
+
+```bash
+./gradlew demo -Pdemo=map
+```
+
+One member writes order `A-42` and the other reads it from the `orders` map. When the second member ships the order, the first reads `SHIPPED`. Both members then increment four counters for a total of 400.
+
+[Write your first Java map](docs/guides/getting-started-map.md)
+
+### Compute · Estimate π with Monte Carlo
+
+```bash
+./gradlew demo -Pdemo=batch-monte-carlo
+```
+
+Two members test a million points in the unit square. With seed `2026`, 784,953 satisfy `x² + y² ≤ 1`. The quarter circle covers a fraction π/4 of the square, so **π ≈ 4 × 784,953 / 1,000,000 = 3.139812**. The demo checks the count against a sequential run.
+
+[Write the distributed computation in Java](docs/guides/getting-started-compute.md)
 
 ## Use Legio from Java
 

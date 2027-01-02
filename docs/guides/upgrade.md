@@ -22,6 +22,14 @@ If you start from 0.9.0, see [the upgrade to 0.10.0](upgrade-0.10.md) first.
 | Durable batch still running | Refused by 0.11.0. See [before you stop](#before-you-stop-the-cluster) |
 | Other maps, queues, topics, sets, counters, replicated maps, file names, schedules, deployed applications | Lost, as with any stop of every member. The content of the files stays on the disks, but nothing names it any more |
 
+## Check HTTP and JDBC access
+
+- If another host connects without a token, check the [HTTP bind address](#the-http-api-without-access-control) before the upgrade. Include probes and Prometheus.
+- Review HTTP client and JDBC reader names, including those you configured with RC1.
+  The audit log reserves `operator`, `anonymous`, `unauthenticated` and `audit`. Rename any affected accounts and update their clients.
+- Use passwords of at least 16 characters for embedded JDBC readers.
+  For JDBC over HTTPS, check that the client supports TLS 1.3. See the [security reference](../reference/security.md).
+
 ## Before you stop the cluster
 
 1. **Let workflows and durable batches finish.** A batch ends with the version that accepted it. After the upgrade, its status is

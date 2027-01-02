@@ -27,6 +27,8 @@ REPOSITORY = "https://github.com/fg1nc/legio"
 SECTIONS = {
     "Découvrir Legio": {
         "Premier cluster": "guides/getting-started.md",
+        "Map · Première commande": "guides/getting-started-map.md",
+        "Compute · Calculer π": "guides/getting-started-compute.md",
         "Modules": "guides/modules.md",
         "Données": "guides/data.md",
         "Calcul distribué": "guides/compute.md",
@@ -43,7 +45,7 @@ SECTIONS = {
         "Nœuds de confiance": "guides/trusted-nodes.md",
         "Kubernetes": "guides/kubernetes.md",
         "Maintenance": "guides/maintenance.md",
-        "Mise à jour": "guides/upgrade.md",
+        "Passer à la 0.11.0": "guides/upgrade.md",
         "Simuler un retrait": "guides/maintenance-simulation.md",
         "Redémarrage un par un": "guides/rolling-restart.md",
         "Diagnostic": "guides/operations.md",
@@ -97,10 +99,19 @@ INTRO = """# Guide de Legio
 Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’essayer, il vous faut Docker et cinq minutes. Deux serveurs démarrent sur votre machine. Vous écrivez une valeur sur l’un, vous la lisez sur l’autre, puis vous arrêtez un serveur sans la perdre.
 
 [Lancer mon premier cluster](getting-started.md){ .md-button .md-button--primary }
-[Code source ↗](https://github.com/fg1nc/legio){ .md-button }
+[Passer de la 0.10.0 à la 0.11.0](upgrade.md){ .md-button }
+
+## Legio 0.11.0
+
+La 0.11.0 ajoute le pilote JDBC, les [workflows en YAML](workflow-files.md) et la reprise des flux depuis un point de sauvegarde.
+Consultez les [notes de version](https://github.com/fg1nc/legio/blob/main/docs/CHANGELOG.fr.md).
+
+**Vous utilisez la 0.10.0 ?** Prévoyez un arrêt complet du cluster. Les deux versions ne peuvent pas fonctionner ensemble.
+Le [guide de migration](upgrade.md) détaille les sauvegardes, les réglages HTTP et la vérification des données au redémarrage.
 
 ## Choisir un guide
 
+- **Essayer Java sans Docker** — [Partager une map](getting-started-map.md) ou [estimer π par Monte-Carlo](getting-started-compute.md) sur deux membres.
 - **Développer une application** — [Partager des données](data.md) puis [distribuer un calcul](compute.md).
 - **Déployer un cluster** — [Définir les nœuds de confiance](trusted-nodes.md) puis [installer Legio sur Kubernetes](kubernetes.md).
 - **Préparer une reprise** — [Sauvegarder et restaurer les données](persistence.md) et [diagnostiquer un incident](operations.md).
@@ -108,7 +119,7 @@ Legio est une grille de données et de calcul distribuée pour la JVM. Pour l’
 - **Vérifier un réglage ou une garantie** — La référence, par exemple la [configuration](reference/configuration.md) ou les [maps](reference/maps.md).
 - **Voir Legio à l’œuvre** — [Lancer une démo par fonction](examples/demos.md) ou [appeler un serveur en HTTP depuis six langages](examples/http-clients.md).
 
-[Site de Legio](https://getlegio.dev/fr/) · [Journal des versions](https://github.com/fg1nc/legio/blob/main/docs/CHANGELOG.fr.md)
+[Site de Legio](https://getlegio.dev/fr/) · [Code source ↗](https://github.com/fg1nc/legio)
 """
 
 
